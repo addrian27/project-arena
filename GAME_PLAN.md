@@ -85,7 +85,7 @@ See [`components.svg`](./components.svg) for the full diagram. Summary of every 
 - **Config tables:** weapon stats, map data, mode rules, rank thresholds — single source of truth used by client UI *and* server logic.
 - **Networking contract:** shared enum of all Remote names + payload schemas (type-checked).
 - **Math/util library:** vector helpers, elo calc, rounding rules.
-- **Generated types:** `.luau` type definitions for the whole codebase (Selkie-compatible).
+- **Generated types:** `.luau` type definitions for the whole codebase (checked by `luau-analyze` in CI).
 
 ### 3.4 Roblox platform services used
 
@@ -154,7 +154,7 @@ Use a battle-tested session-locking profile library (e.g. **ProfileStore** or **
 - `RemoteEvent` for fire-and-forget (shot reports, emotes, queue state).
 - `RemoteFunction` only for request/response (load profile summary, buy cosmetics) with server-side timeouts.
 - `UnreliableRemoteEvent` for high-frequency cosmetic sync (VFX triggers) — cheap packet loss is fine.
-- All remote payloads validated server-side against shared schemas (type-check via Selkie in CI, runtime checks in dev builds).
+- All remote payloads validated server-side against shared schemas (type-check via `luau-analyze` in CI, runtime checks in dev builds).
 
 ---
 
@@ -166,9 +166,9 @@ Use a battle-tested session-locking profile library (e.g. **ProfileStore** or **
 | **Roblox Studio** (free, Windows/macOS) | Build places, terrain, lighting, physics, Team Create, playtest, publish | The only official editor |
 | **Git + GitHub** | Source of truth, branches, PRs, code review | Repo holds `.luau`, project files, configs, assets metadata |
 | **Rojo 7** ([docs](https://create.roblox.com/docs/projects/rojo)) | Syncs disk files ⇄ Roblox Studio; enables external editors & CI | Choose *partially managed* (code in Git, art in Studio) or *fully managed* (everything incl. level layout via `rbx-merge`) ([partially managed](https://create.roblox.com/docs/projects/rojo/partially-managed), [fully managed](https://create.roblox.com/docs/projects/rojo/fully-managed)) |
-| **Rokit** ([github](https://github.com/rojo-rbx/rokit)) | Toolchain manager (replaces Foreman/Aftman): installs rojo, selkie, stylua, lune at pinned versions | `rokit.toml` in repo = reproducible team toolchain |
+| **Rokit** ([github](https://github.com/rojo-rbx/rokit)) | Toolchain manifest: pins rojo, stylua, lune, luau versions | `rokit.toml` in repo. Note: rokit's installer has a trust gate that silently skips untrusted tools in headless setups, so CI downloads the same pinned binaries directly |
 | **VS Code + Roblox Luau LSP extension** | External coding with API autocomplete, go-to-definition, inline docs | Pair with Rojo for two-way workflow |
-| **Selkie** | Fast static type-checker for Luau | Runs in CI; catches remote-payload mismatches |
+| **luau-analyze** ([luau-lang/luau](https://github.com/luau-lang/luau)) | Official Luau type-checker/linter | Runs in CI; catches remote-payload mismatches. Replaces Selkie, whose repo no longer exists on GitHub |
 | **StyLua** | Code formatter | Enforced in CI (`stylua --check`) |
 | **TestEZ + Lune** | Unit tests; Lune runs pure Luau headless (no Studio) | Template repos show headless testing with AI-generated Roblox API mocks for CI ([example](https://github.com/takoyakisoft/roblox-rojo-wally-template)) |
 | **GitHub Actions** | CI pipeline: lint → typecheck → test → rojo build → deploy to staging/live place via Open Cloud | Deploy job gated by manual approval for live |
@@ -204,7 +204,7 @@ roblox_game/
 ```
 
 ### 6.4 CI/CD pipeline
-1. **PR:** StyLua check + Selkie typecheck + TestEZ unit tests (Lune, headless, mocked Roblox APIs).
+1. **PR:** StyLua check + luau-analyze typecheck + headless unit tests (lune; pure modules need no Roblox mocks).
 2. **Merge to `main`:** Rojo builds place files; upload **staging universe** automatically via Open Cloud; QA test team plays for 48h.
 3. **Release tag:** manual approval → publish to **live universe**; keep previous build as rollback target.
 4. **Hotfix path:** patch branch → fast CI → hotfix deploy; all deploys logged.

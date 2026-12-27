@@ -170,7 +170,7 @@
     <text x="1550" y="346" fill="#475569" font-size="12">Roblox API autocomplete &amp; docs</text>
     <text x="1550" y="360" fill="#475569" font-size="12">Debugging via Studio attach</text>
     <rect x="1400" y="380" width="300" height="66" rx="8" fill="#ffffff" stroke="#94a3b8"/>
-    <text x="1550" y="404" font-weight="600" fill="#0f172a">Selkie + StyLua</text>
+    <text x="1550" y="404" font-weight="600" fill="#0f172a">luau-analyze + StyLua</text>
     <text x="1550" y="424" fill="#475569" font-size="12">Static type-checking, linting</text>
     <text x="1550" y="438" fill="#475569" font-size="12">Consistent code formatting</text>
     <rect x="1400" y="458" width="300" height="66" rx="8" fill="#ffffff" stroke="#94a3b8"/>
