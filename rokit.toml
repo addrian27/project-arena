@@ -1,0 +1,9 @@
+# Pinned toolchain for Project Arena (exact versions required by rokit).
+# CI runs okit install from this manifest. On this machine the same binaries
+# were downloaded DIRECTLY into <root>\.rokit\bin to keep everything project-local
+# (rokit's default store is ~/.rokit, outside the project folder).
+# NOTE: selkie no longer exists on GitHub; type checking uses luau-analyze (luau-lang/luau).
+[tools]
+rojo = "rojo-rbx/rojo@7.8.1"
+stylua = "JohnnyMorganz/StyLua@2.7.0"
+lune = "lune-org/lune@0.11.2"

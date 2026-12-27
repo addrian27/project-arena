@@ -1,0 +1,11 @@
+# Rojo build artifacts
+dev/build.rbxlx
+dev/build.rbxl
+
+# Project-local toolchain (rebuild with: .\bin\rokit.exe install)
+.rokit/
+bin/
+
+# OS cruft
+Thumbs.db
+Desktop.ini

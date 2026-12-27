@@ -1,0 +1,242 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1760" height="1180" viewBox="0 0 1760 1180" font-family="Segoe UI, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#334155"/>
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1760" height="1180" fill="#f8fafc"/>
+
+  <!-- Title -->
+  <text x="880" y="42" text-anchor="middle" font-size="26" font-weight="700" fill="#0f172a">Rivals-Style FPS for Roblox — Full Component Architecture</text>
+  <text x="880" y="66" text-anchor="middle" font-size="14" fill="#64748b">Client · Server · Roblox backend services · Live ecosystem · Dev toolchain &amp; pipeline</text>
+
+  <!-- ============ LAYER 1: PLAYERS & PLATFORM ============ -->
+  <rect x="40" y="86" width="1300" height="118" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+  <text x="60" y="112" font-size="16" font-weight="700" fill="#1e40af">1 · PLAYERS &amp; ROBLOX PLATFORM</text>
+  <g font-size="13" fill="#1e3a8a" text-anchor="middle">
+    <rect x="60" y="126" width="240" height="56" rx="8" fill="#ffffff" stroke="#60a5fa"/>
+    <text x="180" y="149" font-weight="600">Players</text>
+    <text x="180" y="168" fill="#475569">PC · Mobile · Console clients</text>
+    <rect x="316" y="126" width="240" height="56" rx="8" fill="#ffffff" stroke="#60a5fa"/>
+    <text x="436" y="149" font-weight="600">Discovery</text>
+    <text x="436" y="168" fill="#475569">Search, icon, SEO, ads</text>
+    <rect x="572" y="126" width="240" height="56" rx="8" fill="#ffffff" stroke="#60a5fa"/>
+    <text x="692" y="149" font-weight="600">Social</text>
+    <text x="692" y="168" fill="#475569">Friends, chat, parties, invites</text>
+    <rect x="828" y="126" width="240" height="56" rx="8" fill="#ffffff" stroke="#60a5fa"/>
+    <text x="948" y="149" font-weight="600">Avatar &amp; Marketplace</text>
+    <text x="948" y="168" fill="#475569">UGC items, layered clothing</text>
+    <rect x="1084" y="126" width="240" height="56" rx="8" fill="#ffffff" stroke="#60a5fa"/>
+    <text x="1204" y="149" font-weight="600">Payments</text>
+    <text x="1204" y="168" fill="#475569">Robux, passes, products</text>
+  </g>
+
+  <!-- ============ LAYER 2: CLIENT ============ -->
+  <rect x="40" y="236" width="1300" height="188" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+  <text x="60" y="262" font-size="16" font-weight="700" fill="#166534">2 · CLIENT (RUNS ON PLAYER DEVICE — Roblox Luau, LocalScripts / Client Modules)</text>
+  <g font-size="13" text-anchor="middle">
+    <rect x="60" y="276" width="304" height="56" rx="8" fill="#ffffff" stroke="#4ade80"/>
+    <text x="212" y="299" font-weight="600" fill="#14532d">UI / HUD / Menus</text>
+    <text x="212" y="318" fill="#475569">Screens, crosshair, scoreboard, shop</text>
+    <rect x="380" y="276" width="304" height="56" rx="8" fill="#ffffff" stroke="#4ade80"/>
+    <text x="532" y="299" font-weight="600" fill="#14532d">Input · Camera · Aim</text>
+    <text x="532" y="318" fill="#475569">Mouse/touch/controller, FOV, recoil cam</text>
+    <rect x="700" y="276" width="304" height="56" rx="8" fill="#ffffff" stroke="#4ade80"/>
+    <text x="852" y="299" font-weight="600" fill="#14532d">Character Controller</text>
+    <text x="852" y="318" fill="#475569">Movement, slide/jump, slide-hop feel</text>
+    <rect x="1020" y="276" width="304" height="56" rx="8" fill="#ffffff" stroke="#4ade80"/>
+    <text x="1172" y="299" font-weight="600" fill="#14532d">Weapon Feel (VFX/SFX)</text>
+    <text x="1172" y="318" fill="#475569">Tracers, muzzle flash, hitmarker, sounds</text>
+    <rect x="60" y="344" width="304" height="56" rx="8" fill="#ffffff" stroke="#4ade80"/>
+    <text x="212" y="367" font-weight="600" fill="#14532d">Replication &amp; Prediction</text>
+    <text x="212" y="386" fill="#475569">Interpolation, client-side hit preview</text>
+    <rect x="380" y="344" width="304" height="56" rx="8" fill="#ffffff" stroke="#4ade80"/>
+    <text x="532" y="367" font-weight="600" fill="#14532d">Loadout &amp; Cosmetics UI</text>
+    <text x="532" y="386" fill="#475569">Gun selection, charms, skins, emotes</text>
+    <rect x="700" y="344" width="304" height="56" rx="8" fill="#ffffff" stroke="#4ade80"/>
+    <text x="852" y="367" font-weight="600" fill="#14532d">Monetization Prompts</text>
+    <text x="852" y="386" fill="#475569">PromptPurchase / PromptProductPurchase</text>
+    <rect x="1020" y="344" width="304" height="56" rx="8" fill="#ffffff" stroke="#4ade80"/>
+    <text x="1172" y="367" font-weight="600" fill="#14532d">Telemetry Client</text>
+    <text x="1172" y="386" fill="#475569">Funnel &amp; event tracking to AnalyticsService</text>
+  </g>
+
+  <!-- ============ LAYER 3: SERVER ============ -->
+  <rect x="40" y="456" width="1300" height="188" rx="10" fill="#ffedd5" stroke="#ea580c" stroke-width="2"/>
+  <text x="60" y="482" font-size="16" font-weight="700" fill="#9a3412">3 · GAME SERVER (AUTHORITATIVE — ServerScriptService / Server Modules, one per match server)</text>
+  <g font-size="13" text-anchor="middle">
+    <rect x="60" y="496" width="304" height="56" rx="8" fill="#ffffff" stroke="#fb923c"/>
+    <text x="212" y="519" font-weight="600" fill="#7c2d12">Match Loop State Machine</text>
+    <text x="212" y="538" fill="#475569">Lobby → rounds → intermission → results</text>
+    <rect x="380" y="496" width="304" height="56" rx="8" fill="#ffffff" stroke="#fb923c"/>
+    <text x="532" y="519" font-weight="600" fill="#7c2d12">Round / Score / Win Logic</text>
+    <text x="532" y="538" fill="#475569">First-to-5 rounds, mode point rules</text>
+    <rect x="700" y="496" width="304" height="56" rx="8" fill="#ffffff" stroke="#fb923c"/>
+    <text x="852" y="519" font-weight="600" fill="#7c2d12">Hit Detection &amp; Anti-Cheat</text>
+    <text x="852" y="538" fill="#475569">Raycasts server-side, rate limits, sanity checks</text>
+    <rect x="1020" y="496" width="304" height="56" rx="8" fill="#ffffff" stroke="#fb923c"/>
+    <text x="1172" y="519" font-weight="600" fill="#7c2d12">Weapons &amp; Abilities Logic</text>
+    <text x="1172" y="538" fill="#475569">Fire rate, spread, damage, reload, utility</text>
+    <rect x="60" y="564" width="304" height="56" rx="8" fill="#ffffff" stroke="#fb923c"/>
+    <text x="212" y="587" font-weight="600" fill="#7c2d12">Queue Manager</text>
+    <text x="212" y="606" fill="#475569">1v1–5v5 queues, MMR/Elo, team balance</text>
+    <rect x="380" y="564" width="304" height="56" rx="8" fill="#ffffff" stroke="#fb923c"/>
+    <text x="532" y="587" font-weight="600" fill="#7c2d12">Server Router</text>
+    <text x="532" y="606" fill="#475569">ReserveServer / TeleportPortals to matches</text>
+    <rect x="700" y="564" width="304" height="56" rx="8" fill="#ffffff" stroke="#fb923c"/>
+    <text x="852" y="587" font-weight="600" fill="#7c2d12">Rewards &amp; Economy</text>
+    <text x="852" y="606" fill="#475569">Keys, XP, rank points, drops, anti-dupe</text>
+    <rect x="1020" y="564" width="304" height="56" rx="8" fill="#ffffff" stroke="#fb923c"/>
+    <text x="1172" y="587" font-weight="600" fill="#7c2d12">Map / Spawn Director</text>
+    <text x="1172" y="606" fill="#475569">Map rotation, spawn picking, mid-join slots</text>
+  </g>
+
+  <!-- ============ LAYER 4: ROBLOX BACKEND ============ -->
+  <rect x="40" y="676" width="1300" height="188" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+  <text x="60" y="702" font-size="16" font-weight="700" fill="#5b21b6">4 · ROBLOX CLOUD SERVICES (Platform APIs called from server &amp; client)</text>
+  <g font-size="13" text-anchor="middle">
+    <rect x="60" y="716" width="304" height="56" rx="8" fill="#ffffff" stroke="#a78bfa"/>
+    <text x="212" y="739" font-weight="600" fill="#4c1d95">DataStoreService</text>
+    <text x="212" y="758" fill="#475569">Player profiles, unlocks, settings</text>
+    <rect x="380" y="716" width="304" height="56" rx="8" fill="#ffffff" stroke="#a78bfa"/>
+    <text x="532" y="739" font-weight="600" fill="#4c1d95">MemoryStoreService</text>
+    <text x="532" y="758" fill="#475569">Live queues, global rank, ephemeral state</text>
+    <rect x="700" y="716" width="304" height="56" rx="8" fill="#ffffff" stroke="#a78bfa"/>
+    <text x="852" y="739" font-weight="600" fill="#4c1d95">MessagingService</text>
+    <text x="852" y="758" fill="#475569">Cross-server events (kills, economy sync)</text>
+    <rect x="1020" y="716" width="304" height="56" rx="8" fill="#ffffff" stroke="#a78bfa"/>
+    <text x="1172" y="739" font-weight="600" fill="#4c1d95">Matchmaker API</text>
+    <text x="1172" y="758" fill="#475569">Server scoring/join for public modes</text>
+    <rect x="60" y="784" width="304" height="56" rx="8" fill="#ffffff" stroke="#a78bfa"/>
+    <text x="212" y="807" font-weight="600" fill="#4c1d95">TeleportService</text>
+    <text x="212" y="826" fill="#475569">Private servers, party teleports, rejoin</text>
+    <rect x="380" y="784" width="304" height="56" rx="8" fill="#ffffff" stroke="#a78bfa"/>
+    <text x="532" y="807" font-weight="600" fill="#4c1d95">MarketplaceService</text>
+    <text x="532" y="826" fill="#475569">Pass ownership, product purchases, receipts</text>
+    <rect x="700" y="784" width="304" height="56" rx="8" fill="#ffffff" stroke="#a78bfa"/>
+    <text x="852" y="807" font-weight="600" fill="#4c1d95">AnalyticsService</text>
+    <text x="852" y="826" fill="#475569">Economy events, funnels, retention tracking</text>
+    <rect x="1020" y="784" width="304" height="56" rx="8" fill="#ffffff" stroke="#a78bfa"/>
+    <text x="1172" y="807" font-weight="600" fill="#4c1d95">Chat · Social · Voice</text>
+    <text x="1172" y="826" fill="#475569">TextChatService, friends, spatial voice</text>
+  </g>
+
+  <!-- ============ LAYER 5: LIVE ECOSYSTEM ============ -->
+  <rect x="40" y="896" width="1300" height="150" rx="10" fill="#ccfbf1" stroke="#0d9488" stroke-width="2"/>
+  <text x="60" y="922" font-size="16" font-weight="700" fill="#115e59">5 · LIVE ECOSYSTEM &amp; PUBLISHING (Outside the running game)</text>
+  <g font-size="13" text-anchor="middle">
+    <rect x="60" y="936" width="304" height="56" rx="8" fill="#ffffff" stroke="#2dd4bf"/>
+    <text x="212" y="959" font-weight="600" fill="#134e4a">Creator Hub &amp; Analytics</text>
+    <text x="212" y="978" fill="#475569">DAU/retention, monetization dashboards</text>
+    <rect x="380" y="936" width="304" height="56" rx="8" fill="#ffffff" stroke="#2dd4bf"/>
+    <text x="532" y="959" font-weight="600" fill="#134e4a">Engagement-Based Payouts</text>
+    <text x="532" y="978" fill="#475569">Robux from Premium players' time</text>
+    <rect x="700" y="936" width="304" height="56" rx="8" fill="#ffffff" stroke="#2dd4bf"/>
+    <text x="852" y="959" font-weight="600" fill="#134e4a">DevEx</text>
+    <text x="852" y="978" fill="#475569">Earned Robux → real currency</text>
+    <rect x="1020" y="936" width="304" height="56" rx="8" fill="#ffffff" stroke="#2dd4bf"/>
+    <text x="1172" y="959" font-weight="600" fill="#134e4a">Roblox Ads &amp; Discovery</text>
+    <text x="1172" y="978" fill="#475569">User Ads, group payouts, season pushes</text>
+    <rect x="60" y="1000" width="304" height="36" rx="8" fill="#ffffff" stroke="#2dd4bf"/>
+    <text x="212" y="1023" fill="#134e4a" font-weight="600">Community: Discord · socials · patch notes</text>
+    <rect x="380" y="1000" width="304" height="36" rx="8" fill="#ffffff" stroke="#2dd4bf"/>
+    <text x="532" y="1023" fill="#134e4a" font-weight="600">UGC Program: sell avatar items / skins</text>
+    <rect x="700" y="1000" width="304" height="36" rx="8" fill="#ffffff" stroke="#2dd4bf"/>
+    <text x="852" y="1023" fill="#134e4a" font-weight="600">LiveOps calendar: seasons, events, codes</text>
+    <rect x="1020" y="1000" width="304" height="36" rx="8" fill="#ffffff" stroke="#2dd4bf"/>
+    <text x="1172" y="1023" fill="#134e4a" font-weight="600">QA: Roblox QA test teams, bug reports</text>
+  </g>
+
+  <!-- ============ RIGHT COLUMN: TOOLCHAIN ============ -->
+  <rect x="1380" y="86" width="340" height="960" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="2"/>
+  <text x="1550" y="112" text-anchor="middle" font-size="16" font-weight="700" fill="#1e293b">6 · TOOLCHAIN &amp; PIPELINE</text>
+  <text x="1550" y="130" text-anchor="middle" font-size="12" fill="#64748b">(developer machine → cloud)</text>
+  <g font-size="13" text-anchor="middle">
+    <rect x="1400" y="146" width="300" height="66" rx="8" fill="#ffffff" stroke="#94a3b8"/>
+    <text x="1550" y="170" font-weight="600" fill="#0f172a">Roblox Studio</text>
+    <text x="1550" y="190" fill="#475569" font-size="12">Places, terrain, physics, Team Create</text>
+    <text x="1550" y="204" fill="#475569" font-size="12">Lighting, plugins, play-testing</text>
+    <rect x="1400" y="224" width="300" height="66" rx="8" fill="#ffffff" stroke="#94a3b8"/>
+    <text x="1550" y="248" font-weight="600" fill="#0f172a">Rojo 7 + Rokit</text>
+    <text x="1550" y="268" fill="#475569" font-size="12">Git ⇄ Studio two-way sync</text>
+    <text x="1550" y="282" fill="#475569" font-size="12">rbx-merge for fully-managed deploys</text>
+    <rect x="1400" y="302" width="300" height="66" rx="8" fill="#ffffff" stroke="#94a3b8"/>
+    <text x="1550" y="326" font-weight="600" fill="#0f172a">VS Code + Luau LSP</text>
+    <text x="1550" y="346" fill="#475569" font-size="12">Roblox API autocomplete &amp; docs</text>
+    <text x="1550" y="360" fill="#475569" font-size="12">Debugging via Studio attach</text>
+    <rect x="1400" y="380" width="300" height="66" rx="8" fill="#ffffff" stroke="#94a3b8"/>
+    <text x="1550" y="404" font-weight="600" fill="#0f172a">Selkie + StyLua</text>
+    <text x="1550" y="424" fill="#475569" font-size="12">Static type-checking, linting</text>
+    <text x="1550" y="438" fill="#475569" font-size="12">Consistent code formatting</text>
+    <rect x="1400" y="458" width="300" height="66" rx="8" fill="#ffffff" stroke="#94a3b8"/>
+    <text x="1550" y="482" font-weight="600" fill="#0f172a">TestEZ + Lune (headless)</text>
+    <text x="1550" y="502" fill="#475569" font-size="12">Unit tests for pure Luau logic</text>
+    <text x="1550" y="516" fill="#475569" font-size="12">Roblox API mocks for CI</text>
+    <rect x="1400" y="536" width="300" height="66" rx="8" fill="#ffffff" stroke="#94a3b8"/>
+    <text x="1550" y="560" font-weight="600" fill="#0f172a">GitHub + GitHub Actions</text>
+    <text x="1550" y="580" fill="#475569" font-size="12">Source of truth, PR reviews</text>
+    <text x="1550" y="594" fill="#475569" font-size="12">CI: format → types → test → build → deploy</text>
+    <rect x="1400" y="614" width="300" height="66" rx="8" fill="#ffffff" stroke="#94a3b8"/>
+    <text x="1550" y="638" font-weight="600" fill="#0f172a">Moon Animator 2 + Blender</text>
+    <text x="1550" y="658" fill="#475569" font-size="12">Weapon/character animation</text>
+    <text x="1550" y="672" fill="#475569" font-size="12">Modeling, rigging, mesh export</text>
+    <rect x="1400" y="692" width="300" height="66" rx="8" fill="#ffffff" stroke="#94a3b8"/>
+    <text x="1550" y="716" font-weight="600" fill="#0f172a">Blender / Blockbench</text>
+    <text x="1550" y="736" fill="#475569" font-size="12">Maps, props, weapon viewmodels</text>
+    <text x="1550" y="750" fill="#475569" font-size="12">FBX/OBJ → Studio import</text>
+    <rect x="1400" y="770" width="300" height="66" rx="8" fill="#ffffff" stroke="#94a3b8"/>
+    <text x="1550" y="794" font-weight="600" fill="#0f172a">Figma + Audacity</text>
+    <text x="1550" y="814" fill="#475569" font-size="12">UI/UX mockups, icon design</text>
+    <text x="1550" y="828" fill="#475569" font-size="12">SFX editing; Creator Store audio</text>
+    <rect x="1400" y="848" width="300" height="66" rx="8" fill="#ffffff" stroke="#94a3b8"/>
+    <text x="1550" y="872" font-weight="600" fill="#0f172a">Open Cloud / rokit deploy</text>
+    <text x="1550" y="892" fill="#475569" font-size="12">Publish place builds to Roblox</text>
+    <text x="1550" y="906" fill="#475569" font-size="12">Staging ↔ Live universes</text>
+    <rect x="1400" y="926" width="300" height="66" rx="8" fill="#ffffff" stroke="#94a3b8"/>
+    <text x="1550" y="950" font-weight="600" fill="#0f172a">Community references</text>
+    <text x="1550" y="970" fill="#475569" font-size="12">DevForum, Creator Hub docs,</text>
+    <text x="1550" y="984" fill="#475569" font-size="12">Rivals wiki, open-source modules</text>
+  </g>
+
+  <!-- ============ ARROWS ============ -->
+  <!-- players -> client -->
+  <line x1="380" y1="204" x2="380" y2="236" stroke="#334155" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <line x1="980" y1="204" x2="980" y2="236" stroke="#334155" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <text x="680" y="224" text-anchor="middle" font-size="12" font-style="italic" fill="#475569">runs inside Roblox app</text>
+
+  <!-- client <-> server -->
+  <line x1="380" y1="424" x2="380" y2="456" stroke="#334155" stroke-width="2.5" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+  <line x1="980" y1="424" x2="980" y2="456" stroke="#334155" stroke-width="2.5" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+  <text x="680" y="444" text-anchor="middle" font-size="12" font-style="italic" fill="#475569">RemoteEvents / RemoteFunctions · replicated state · shot reports (never trust client)</text>
+
+  <!-- server <-> backend -->
+  <line x1="380" y1="644" x2="380" y2="676" stroke="#334155" stroke-width="2.5" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+  <line x1="980" y1="644" x2="980" y2="676" stroke="#334155" stroke-width="2.5" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+  <text x="680" y="664" text-anchor="middle" font-size="12" font-style="italic" fill="#475569">platform service API calls (server-authoritative)</text>
+
+  <!-- backend -> ecosystem -->
+  <line x1="380" y1="864" x2="380" y2="896" stroke="#334155" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <line x1="980" y1="864" x2="980" y2="896" stroke="#334155" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <text x="680" y="884" text-anchor="middle" font-size="12" font-style="italic" fill="#475569">telemetry, purchases &amp; revenue flow out to Creator Hub / payouts</text>
+
+  <!-- toolchain -> client/server -->
+  <line x1="1380" y1="330" x2="1348" y2="330" stroke="#2563eb" stroke-width="2.5" marker-end="url(#arrowBlue)"/>
+  <line x1="1380" y1="550" x2="1348" y2="550" stroke="#2563eb" stroke-width="2.5" marker-end="url(#arrowBlue)"/>
+  <text x="1364" y="300" text-anchor="middle" font-size="11" font-style="italic" fill="#2563eb" transform="rotate(-90 1364 318)">rojo sync / CI deploy</text>
+
+  <!-- ============ LEGEND ============ -->
+  <rect x="40" y="1076" width="1300" height="76" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="60" y="1100" font-size="14" font-weight="700" fill="#0f172a">LEGEND</text>
+  <rect x="140" y="1088" width="18" height="18" rx="4" fill="#dbeafe" stroke="#2563eb"/><text x="166" y="1102" font-size="13" fill="#334155">Platform / players</text>
+  <rect x="300" y="1088" width="18" height="18" rx="4" fill="#dcfce7" stroke="#16a34a"/><text x="326" y="1102" font-size="13" fill="#334155">Client code (device)</text>
+  <rect x="470" y="1088" width="18" height="18" rx="4" fill="#ffedd5" stroke="#ea580c"/><text x="496" y="1102" font-size="13" fill="#334155">Server code (authoritative)</text>
+  <rect x="690" y="1088" width="18" height="18" rx="4" fill="#ede9fe" stroke="#7c3aed"/><text x="716" y="1102" font-size="13" fill="#334155">Roblox cloud services</text>
+  <rect x="880" y="1088" width="18" height="18" rx="4" fill="#ccfbf1" stroke="#0d9488"/><text x="906" y="1102" font-size="13" fill="#334155">Live ecosystem / publishing</text>
+  <rect x="1090" y="1088" width="18" height="18" rx="4" fill="#f1f5f9" stroke="#475569"/><text x="1116" y="1102" font-size="13" fill="#334155">Dev toolchain</text>
+  <text x="60" y="1134" font-size="12" fill="#64748b">Data flow: players interact via client → client sends intents via Remotes → server validates &amp; replicates → server persists via Roblox services → revenue/telemetry surface in Creator Hub, payouts and DevEx.</text>
+</svg>
