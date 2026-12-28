@@ -26,6 +26,7 @@ local Ranks = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("Ran
 local Contract = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Contract"))
 local KillBus = require(ServerScriptService:WaitForChild("KillBus"))
 local MatchBus = require(ServerScriptService:WaitForChild("MatchBus"))
+local SessionRegistry = require(ServerScriptService:WaitForChild("SessionRegistry"))
 
 local DATASTORE_NAME = "PlayerProfiles_v1"
 local LOCK_FIELD = "_lock"
@@ -212,6 +213,7 @@ local function onPlayerAdded(player: Player)
 	local profile = loadProfile(player)
 	local widgets = setupLeaderstats(player, profile)
 	sessions[player.UserId] = { profile = profile, widgets = widgets }
+	SessionRegistry.register(player.UserId, player.Name, profile)
 
 	-- Deaths count every cause (combat or environmental) via Died; kills come
 	-- from the KillBus below. CombatService owns respawn, independently.
@@ -308,6 +310,7 @@ end)
 Players.PlayerRemoving:Connect(function(player: Player)
 	local session = sessions[player.UserId]
 	if session then
+		SessionRegistry.unregister(player.UserId)
 		sessions[player.UserId] = nil
 		saveProfile(player.UserId, session.profile)
 	end

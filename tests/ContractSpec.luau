@@ -59,4 +59,11 @@ Harness.test("match remotes are declared (Phase 2)", function()
 	Harness.assertTrue(Contract.RemoteEvents.KillFeed == "KillFeed", "KillFeed name")
 end)
 
+Harness.test("queue remotes are declared (Phase 3b)", function()
+	Harness.assertTrue(Contract.RemoteEvents.QueueJoin == "QueueJoin", "QueueJoin name")
+	Harness.assertTrue(Contract.RemoteEvents.QueueLeave == "QueueLeave", "QueueLeave name")
+	Harness.assertTrue(Contract.RemoteEvents.QueueUpdate == "QueueUpdate", "QueueUpdate name")
+	Harness.assertTrue(Contract.RemoteEvents.QueuedForMatch == "QueuedForMatch", "QueuedForMatch name")
+end)
+
 return {}

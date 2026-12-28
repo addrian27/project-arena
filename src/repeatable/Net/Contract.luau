@@ -14,6 +14,9 @@ Contract.RemoteEvents = {
 	EmotePlayed = "EmotePlayed", -- client -> server: emote broadcast
 	MatchUpdate = "MatchUpdate", -- server -> all clients: match state snapshot for the HUD
 	KillFeed = "KillFeed", -- server -> all clients: one killfeed line (killer/victim/weapon)
+	QueueJoin = "QueueJoin", -- client -> server: queue up for a ranked mode
+	QueueLeave = "QueueLeave", -- client -> server: leave the queue
+	QueueUpdate = "QueueUpdate", -- server -> client: queue status (queued, mode, wait, error)
 }
 
 Contract.RemoteFunctions = {

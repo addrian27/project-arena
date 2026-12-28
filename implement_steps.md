@@ -7,7 +7,7 @@ Executable companion to [`GAME_PLAN.md`](./GAME_PLAN.md). Every step is tagged:
 
 Each step lists **Output** (what exists after) and **Verify** (how we know it's done). Steps run top-to-bottom; a phase is complete when all its steps are.
 
-> **Status (2026-12-28):** Phases 0–2c complete (movement/combat, greybox arena, match loop, profile persistence + leaderstats). **Phase 3a complete** (economy + results screen, BUILD v8). **Phase 3b in progress**: pure matchmaking core (step 19) — MMR pairing with expanding window, party clustering, Team Duel team balancing — 17 specs, suite 102/102 green; BUILD stays v8 (nothing runtime-visible changes yet). Next in 3b: queue service wiring (Contract remotes + per-mode queues) then the Duel/TeamDuel match flow; teleport stays blocked on place IDs in `dev/places.json`. CI is checked on GitHub ([addrian27/project-arena](https://github.com/addrian27/project-arena)) after every push. Studio installed + logged in (step 6 ✅). See the Execution log at the bottom.
+> **Status (2026-12-28):** Phases 0–2c complete (movement/combat, greybox arena, match loop, profile persistence + leaderstats). **Phase 3a complete** (economy + results screen, BUILD v8). **Phase 3b in progress**: matchmaking core + **QueueService wiring** — live per-mode queues with eligibility/MMR validation from live profiles (new `SessionRegistry`), 1 s pairing tick running QueueCore, `QueuedForMatch` notice on formed matches (teleport still pending place IDs); suite **103/103** green; BUILD stays v8 (server-only slice — client queue UI is next). Next in 3b: client queue UI (BUILD v9) then the Duel/TeamDuel match flow; teleport stays blocked on place IDs in `dev/places.json`. CI is checked on GitHub ([addrian27/project-arena](https://github.com/addrian27/project-arena)) after every push. Studio installed + logged in (step 6 ✅). See the Execution log at the bottom.
 
 ---
 
@@ -332,3 +332,19 @@ First 3b slice: the matchmaking brain as a pure module, headless-tested before a
 - Verified: stylua clean, `luau-analyze` clean (sort comparators needed explicit `Cluster` annotations — the analyzer does not infer callback parameter types here), rbxlx rebuilt (**124,127 bytes**) with QueueCore / formMatch / clusterEntries / waitUntilAny fragments present.
 
 Next in 3b: `QueueService.server` (queue remotes in Contract, live per-mode queues, pairing tick, eligibility pulled from ProfileStore sessions) → Duel/TeamDuel match flow on MatchState's RoundBased rules → the teleport router once place IDs exist (`dev/places.json` is still the one blocker).
+
+### Phase 3b — step 19 (QueueService wiring) — 2026-12-28
+
+Second 3b slice: the server side of matchmaking. Still no BUILD bump — the remotes exist but no client UI fires them yet (the UI slice bumps to v9).
+
+- `src/repeatable/Net/Contract.luau` — three new remote events: `QueueJoin` / `QueueLeave` (client → server), `QueueUpdate` (server → client status: queued, mode, wait, queueSize, error). The pre-declared `QueuedForMatch` ("teleport/lobby ready") is reused as the match-found notice. `ContractSpec` gains a Phase 3b assertion block; suite 102 → **103 tests**.
+- `src/server/SessionRegistry.luau` — new bus-pattern module (like KillBus/MatchBus): ProfileStore publishes each loaded profile at join and withdraws it at leave. Entries reference the **live** profile table (Rewards mutates it in place), so queue readers always see fresh MMR/level/strikes without refresh calls. ProfileStore itself stays API-less — two one-line hooks instead.
+- `src/server/Queue/QueueService.server.luau` — the live queue:
+  - Creates the `QueueRemotes` folder (one-folder-per-service, matching MatchRemotes).
+  - **Join validation**: mode must be a queued ranked mode (FFA rejected — join-in-place), profile must be loaded, `QueueCore.isEligible(strikes, level)` against the live profile, `partyFitsTeam` (always true until a party system exists — everyone joins solo). Re-joining while queued re-sends the current status instead of double-joining.
+  - **Pairing tick** (1 s): refreshes every queued player's `QueueUpdate` (wait time, queue size), drops ghosts, then loops `QueueCore.formMatch` per mode until no more proposals form (each accepted proposal removes ≥2 players, so it terminates). Team size derives from Modes (`maxPlayers / 2` → Duel 1v1, Team Duel 5v5).
+  - **announceMatch**: formed players leave the queue, get `QueuedForMatch` with the team rows (userId/name/MMR) plus a cleared status, and the server logs both team summaries. Teleport stays unwired — a `warn` marks the pending place IDs; the hub phase's teleport router consumes this payload.
+  - In-memory per-server queues are the honest v1 (all Studio can exercise); MemoryStore cross-server queues land with the hub phase, following ProfileStore's graceful-degradation pattern.
+- Verified: stylua clean, `luau-analyze` clean on `src/repeatable` + tests, **103/103** tests, rbxlx rebuilt (**134,295 bytes**) with QueueService / SessionRegistry / QueueRemotes / QueueJoin / QueueLeave / QueueUpdate / QueuedForMatch fragments present. Profile field paths (`bans.strikes`, `level`, `rank.mmr`) hand-verified against `Profile.luau` since luau-analyze does not cover `src/server`.
+
+Next in 3b: client queue UI (queue buttons in the lobby HUD, wait timer, match-found notice — BUILD v9) → Duel/TeamDuel match flow on MatchState's RoundBased rules (team-wipe generalization) → the teleport router once place IDs exist (`dev/places.json` is still the one blocker).
