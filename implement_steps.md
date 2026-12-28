@@ -265,3 +265,11 @@ v4 ran clean (no red text), but dummies took zero damage. Root cause found by co
 - **Crosshair:** persistent center "+" in the HUD — first person hides the body, leaving nothing to aim with.
 - TTK check: ar_karma = 24 body / 36 head at 600 rpm → ~1.3 s to drop a 300 HP dummy on body shots.
 - Verified: stylua clean, `luau-analyze` clean, tests pass, rbxlx rebuilt.
+
+### 2026-12-28 — Phase 2 kickoff: match-flow core (pure)
+
+Per GAME_PLAN §6/§7 (step 13: match loop), Phase 2 starts with the server-authoritative match core as a pure, headless-testable module — same pattern as Phase 1 (pure module + spec first, Roblox wiring second).
+
+- `src/repeatable/Match/MatchState.luau` — state machine: Lobby → Countdown → RoundActive → RoundEnd → MatchEnd. Two styles: **RoundBased** (Duel/Team Duel, first to N rounds, 90 s rounds per §7) and **Continuous** (FFA, points per kill, first to 250). Pure functions (`new`, `start`, `advance`, `registerElimination`, `rulesFromMode`); input states are never mutated; side keys are opaque strings so the server can map players or teams onto them.
+- `tests/MatchStateSpec.luau` — 17 specs covering both styles, timeouts/draws, purity, and rules mapping from the shipped Modes rows. Suite now **61 tests**.
+- Note: MatchState deliberately does not require Modes (stays dependency-free under lune and Studio); the server maps Modes rows via `rulesFromMode`. Next: MatchService (server wiring + kill hook) and the match HUD (score, round timer, killfeed).
