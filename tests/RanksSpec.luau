@@ -24,3 +24,5 @@ Harness.test("tiers: monotonically increasing thresholds", function()
 		last = tier.minMMR
 	end
 end)
+
+return {}

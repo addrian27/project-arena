@@ -38,3 +38,5 @@ Harness.test("applyMatch: draw between equal ratings is neutral", function()
 	Harness.assertNear(a, 1200, 1e-9)
 	Harness.assertNear(b, 1200, 1e-9)
 end)
+
+return {}

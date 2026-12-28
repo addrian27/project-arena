@@ -13,6 +13,9 @@ require("./WeaponsSpec")
 require("./RanksSpec")
 require("./ModesSpec")
 require("./ContractSpec")
+require("./MovementSpec")
+require("./DamageSpec")
+require("./ArenaSpec")
 
 local ok = Harness.run()
 if not ok then

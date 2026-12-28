@@ -39,3 +39,5 @@ Harness.test("consume: partial amounts", function()
 	Harness.assertTrue(RateLimiter.tryConsume(bucket, 0, 3))
 	Harness.assertFalse(RateLimiter.tryConsume(bucket, 0, 1))
 end)
+
+return {}

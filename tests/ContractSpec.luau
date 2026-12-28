@@ -42,12 +42,16 @@ end)
 
 Harness.test("remote name tables are populated", function()
 	local eventCount, functionCount = 0, 0
-	for _ in pairs(Contract.RemoteEvents) do
+	-- Cast to an open table: pairs() needs {[K]: V} and these records are
+	-- closed types under strict analysis.
+	for _ in pairs(Contract.RemoteEvents :: { [string]: any }) do
 		eventCount += 1
 	end
-	for _ in pairs(Contract.RemoteFunctions) do
+	for _ in pairs(Contract.RemoteFunctions :: { [string]: any }) do
 		functionCount += 1
 	end
 	Harness.assertTrue(eventCount >= 5, "expected several remote events")
 	Harness.assertTrue(functionCount >= 2, "expected several remote functions")
 end)
+
+return {}

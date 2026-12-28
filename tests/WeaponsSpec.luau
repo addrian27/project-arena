@@ -40,3 +40,5 @@ Harness.test("validate: rejects bad fields", function()
 	Harness.assertFalse(Weapons.validate(mutate("tier", "Mythic")))
 	Harness.assertFalse(Weapons.validate(mutate("id", "")))
 end)
+
+return {}

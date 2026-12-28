@@ -35,3 +35,5 @@ Harness.test("alreadyGranted: reflects state", function()
 	processed["k"] = true
 	Harness.assertTrue(Grants.alreadyGranted(processed, "k"))
 end)
+
+return {}

@@ -29,3 +29,5 @@ Harness.test("isValid: known and unknown modes", function()
 	Harness.assertFalse(Modes.isValid("BattleRoyale"))
 	Harness.assertFalse(Modes.isValid(""))
 end)
+
+return {}

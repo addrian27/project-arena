@@ -20,9 +20,9 @@ jobs:
       - name: Download toolchain (pinned)
         run: |
           mkdir -p .rokit/bin
-          fetch() { # $1=repo $2=tag $3=asset-regex $4=dest-dir
+          fetch() { # $1=repo $2=tag $3=exact-asset-name $4=dest-dir
             url=$(curl -fsSL "https://api.github.com/repos/$1/releases/tags/$2" \
-              | jq -r --arg re "$3" '.assets[] | select(.name | test($re)) | .browser_download_url' | head -n1)
+              | jq -r --arg n "$3" '.assets[] | select(.name == $n) | .browser_download_url' | head -n1)
             if [ -z "$url" ]; then echo "asset not found for $1@$2 ($3)"; exit 1; fi
             curl -fsSL "$url" -o /tmp/asset.bin
             mkdir -p "$4"
@@ -31,10 +31,12 @@ jobs:
               *) unzip -oq /tmp/asset.bin -d "$4" ;;
             esac
           }
-          fetch rojo-rbx/rojo v7.8.1 'linux-x86_64.*\.tar\.gz$' /tmp/rojo
-          fetch JohnnyMorganz/StyLua v2.7.0 'linux.*x86_64.*\.zip$' /tmp/stylua
-          fetch lune-org/lune v0.11.2 'linux-x86_64.*\.zip$' /tmp/lune
-          fetch luau-lang/luau 0.751 'ubuntu.*\.zip$' /tmp/luau
+          # Exact asset names, verified against the live releases (2026-12-28).
+          # Note: rojo ships a .zip on Linux, not .tar.gz (that broke CI run #1).
+          fetch rojo-rbx/rojo v7.8.1 'rojo-7.8.1-linux-x86_64.zip' /tmp/rojo
+          fetch JohnnyMorganz/StyLua v2.7.0 'stylua-linux-x86_64.zip' /tmp/stylua
+          fetch lune-org/lune v0.11.2 'lune-0.11.2-linux-x86_64.zip' /tmp/lune
+          fetch luau-lang/luau 0.751 'luau-ubuntu.zip' /tmp/luau
           install -m755 "$(find /tmp/rojo -type f -name rojo | head -n1)" .rokit/bin/rojo
           install -m755 "$(find /tmp/stylua -type f -name stylua | head -n1)" .rokit/bin/stylua
           install -m755 "$(find /tmp/lune -type f -name lune | head -n1)" .rokit/bin/lune
@@ -44,7 +46,10 @@ jobs:
         run: .rokit/bin/stylua --check src tests
 
       - name: Type check (luau-analyze)
-        run: find src -name '*.luau' -print0 | xargs -0 .rokit/bin/luau-analyze
+        # Scoped to pure modules + tests: client/server code uses Roblox APIs
+        # (game, workspace, ...) that luau-analyze can't resolve without
+        # generated API definitions. Follow-up: luau-lsp globalTypes.
+        run: find src/repeatable tests -name '*.luau' -print0 | xargs -0 .rokit/bin/luau-analyze
 
       - name: Headless tests (lune)
         run: .rokit/bin/lune run tests/run.luau
