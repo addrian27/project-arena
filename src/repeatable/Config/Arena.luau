@@ -48,6 +48,12 @@ Arena.Spawns = {
 	{ x = 48, y = 3, z = 30 },
 }
 
+-- Floor grid overlay (geometry rendered by ArenaSetup): spacing in studs
+-- plus the line color. A featureless floor gives players no motion or
+-- scale reference (playtest feedback round 1), so the greybox gets one.
+Arena.GridSpacing = 10
+Arena.GridColor = "#77839A"
+
 local function checkSpec(spec: PartSpec, label: string): (boolean, string?)
 	if #spec.name == 0 then
 		return false, label .. ": empty name"

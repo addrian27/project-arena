@@ -222,3 +222,12 @@ Each step lists **Output** (what exists after) and **Verify** (how we know it's 
 - **Feel-test targets:** `CombatService` previously damaged *player* characters only, so nothing in the arena could be shot. Extended it to also damage rigs tagged with a `TestDummy` attribute (same zone/falloff damage path; no `victimId` — dummies aren't players), and added `src/server/TestDummies.server.luau`: three anchored 100 HP dummy rigs (Head/UpperTorso/legs named for the zone system, 3 s respawn) at (-30, 0, 0), (30, 0, 0), (0, 0, 26) — all clear of cover, crates, and lane walls.
 - **Playtest instructions (step 12):** open `dev\build.rbxlx` in Studio (File → Open from File), press Play. Controls: WASD move · Shift sprint · C/Ctrl slide · Space during slide = slide-hop · LMB fire (hold for auto). Watch: hitmarker (white = hit, red = kill), ammo HUD bottom-right, auto-reload on empty. Report what feels off — movement and weapon numbers are data-only tweaks (`Config/Movement.luau`, `Config/Weapons.luau`).
 - Verified: stylua clean, `rojo build` succeeds with `TestDummies` present in the rbxlx. Step 7 (group/universe/place IDs) remains optional until Phase 3 (steps 19–20).
+
+### 2026-12-28 — Playtest feedback round 1: ground reference + dummy readability
+
+User playtested the feel test and reported: dummies "spawn and disappear too fast", and "no solid ground, no sense of moving in space". Diagnosis: the physics were fine (floor anchored and collidable, movement code untouched by gravity/jump changes) — the problems were perceptual and tuning: a featureless dark floor gives zero motion reference, and 100 HP dummies died in ~0.5 s of fire then stayed gone 3 s, so the arena read as empty.
+
+- **Floor grid:** thin non-colliding lines every `Arena.GridSpacing` (10) studs across the 120×80 floor, in `Arena.GridColor` — strong motion/scale reference while moving (`Config/Arena.luau` data + geometry in `ArenaSetup.server.luau`).
+- **Visible spawn pads:** translucent blue 8×8 pads on the floor under each spawn trigger, so spawn points are locatable at a glance.
+- **Dummies:** 100 → 300 HP (readable ~1.3 s time-to-kill on body shots), respawn 3 → 1.5 s so the arena never feels empty, and a floating health bar (green → red) above each head so damage is visible (`TestDummies.server.luau`).
+- Verified: stylua clean, `luau-analyze` clean, 44/44 tests pass, `dev\build.rbxlx` rebuilt — retest by reopening it in Studio.

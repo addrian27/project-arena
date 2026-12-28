@@ -35,8 +35,45 @@ for _, spec in ipairs(Arena.Parts) do
 	makePart(spec, arenaFolder)
 end
 
+-- Floor grid: thin non-colliding lines every GridSpacing studs. Gives the
+-- flat greybox a motion/scale reference (playtest feedback: "no sense of
+-- moving in space"). Non-colliding and non-querying so shots and movement
+-- ignore them.
+local gridColor = Color3.fromRGB(119, 131, 154)
+local gridColorOk, gridCol = pcall(Color3.fromHex, Arena.GridColor)
+if gridColorOk then
+	gridColor = gridCol
+end
+local halfX = Arena.Floor.size.x / 2
+local halfZ = Arena.Floor.size.z / 2
+for x = -halfX, halfX, Arena.GridSpacing do
+	local line = Instance.new("Part")
+	line.Name = "Grid_X_" .. x
+	line.Size = Vector3.new(0.2, 0.12, halfZ * 2)
+	line.CFrame = CFrame.new(x, 0.08, 0)
+	line.Anchored = true
+	line.CanCollide = false
+	line.CanQuery = false
+	line.Color = gridColor
+	line.Material = Enum.Material.SmoothPlastic
+	line.Parent = arenaFolder
+end
+for z = -halfZ, halfZ, Arena.GridSpacing do
+	local line = Instance.new("Part")
+	line.Name = "Grid_Z_" .. z
+	line.Size = Vector3.new(halfX * 2, 0.12, 0.2)
+	line.CFrame = CFrame.new(0, 0.08, z)
+	line.Anchored = true
+	line.CanCollide = false
+	line.CanQuery = false
+	line.Color = gridColor
+	line.Material = Enum.Material.SmoothPlastic
+	line.Parent = arenaFolder
+end
+
 -- Spawn markers: SpawnLocations keep Phase 2 match logic simple; Phase 1
--- respawn placement is handled manually by CombatService.
+-- respawn placement is handled manually by CombatService. Each trigger gets
+-- a visible pad on the floor so players can see where spawns are.
 for i, spawn in ipairs(Arena.Spawns) do
 	local spawnLocation = Instance.new("SpawnLocation")
 	spawnLocation.Name = "Spawn_" .. i
@@ -48,6 +85,18 @@ for i, spawn in ipairs(Arena.Spawns) do
 	spawnLocation.CanCollide = false
 	spawnLocation.CFrame = CFrame.new(spawn.x, spawn.y, spawn.z)
 	spawnLocation.Parent = arenaFolder
+
+	local pad = Instance.new("Part")
+	pad.Name = "SpawnPad_" .. i
+	pad.Size = Vector3.new(8, 0.15, 8)
+	pad.CFrame = CFrame.new(spawn.x, 0.075, spawn.z)
+	pad.Anchored = true
+	pad.CanCollide = false
+	pad.CanQuery = false
+	pad.Color = Color3.fromRGB(46, 134, 222)
+	pad.Material = Enum.Material.SmoothPlastic
+	pad.Transparency = 0.25
+	pad.Parent = arenaFolder
 end
 
 arenaFolder.Parent = Workspace

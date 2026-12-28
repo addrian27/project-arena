@@ -9,8 +9,12 @@
 
 local Workspace = game:GetService("Workspace")
 
-local DUMMY_HEALTH = 100
-local RESPAWN_SECONDS = 3
+-- Playtest feedback round 1: at 100 HP dummies died in ~half a second of
+-- fire and were then absent for 3 s, which read as "spawn and disappear too
+-- fast". More HP for a readable time-to-kill, quicker respawn so the arena
+-- never feels empty, and a health bar so damage is visible.
+local DUMMY_HEALTH = 300
+local RESPAWN_SECONDS = 1.5
 
 -- Base positions on the floor (y = 0 is the floor top). Chosen clear of
 -- Cover_Center (x=0, z=-12..12), the crates (+-20, +-12) and the lane
@@ -64,6 +68,40 @@ local function spawnDummy(index: number, base: Vector3, parent: Instance): Model
 	humanoid.MaxHealth = DUMMY_HEALTH
 	humanoid.Health = DUMMY_HEALTH
 	humanoid.Parent = root
+
+	-- Floating health bar (green -> red) above the head.
+	local barLow = Color3.fromRGB(220, 60, 60)
+	local barHigh = Color3.fromRGB(70, 220, 110)
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "HealthBar"
+	billboard.Size = UDim2.new(4, 0, 0.55, 0)
+	billboard.StudsOffset = Vector3.new(0, 3.4, 0)
+	billboard.Adornee = root
+	billboard.MaxDistance = 250
+	billboard.Parent = root
+
+	local background = Instance.new("Frame")
+	background.Name = "Background"
+	background.Size = UDim2.fromScale(1, 1)
+	background.BackgroundColor3 = Color3.fromRGB(20, 24, 30)
+	background.BackgroundTransparency = 0.2
+	background.BorderSizePixel = 0
+	background.Parent = billboard
+
+	local bar = Instance.new("Frame")
+	bar.Name = "Bar"
+	bar.Size = UDim2.fromScale(1, 1)
+	bar.BorderSizePixel = 0
+	bar.BackgroundColor3 = barHigh
+	bar.Parent = background
+
+	local function updateBar()
+		local f = math.clamp(humanoid.Health / humanoid.MaxHealth, 0, 1)
+		bar.Size = UDim2.fromScale(f, 1)
+		bar.BackgroundColor3 = barLow:Lerp(barHigh, f)
+	end
+	humanoid.HealthChanged:Connect(updateBar)
+	updateBar()
 
 	humanoid.Died:Connect(function()
 		task.wait(RESPAWN_SECONDS)
