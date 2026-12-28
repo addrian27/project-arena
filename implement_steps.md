@@ -256,3 +256,12 @@ The Studio window finally loaded a new build (floor + grid visible; the error's 
 - **Fix:** removed `spawnLocation.AllowTeamChangeOnDeath = false` — the property does not exist in the current API, and nothing needs it: `Neutral = true` already makes spawns team-agnostic and Phase 1 has no teams. Before the fix, the error killed ArenaSetup mid-spawn-loop, so spawns 2–4, the pads, and the sign were never created (floor/grid survived thanks to v3's early parenting — the safety net worked).
 - **Marker bump:** BUILD v3 → **v4** (sign, corner tag, Output print) so the fix is verifiable at a glance.
 - Verified: stylua clean, `luau-analyze` clean, tests pass, rbxlx rebuilt and confirmed free of `AllowTeamChangeOnDeath`.
+
+### 2026-12-28 — Playtest feedback round 5: dummies were immortal + crosshair
+
+v4 ran clean (no red text), but dummies took zero damage. Root cause found by code reading, deterministic: `TestDummies` parented the Humanoid **under HumanoidRootPart**, while `CombatService` resolves the humanoid as a **direct child** of the hit part's model ancestor (`FindFirstChildOfClass`, non-recursive) → every dummy hit resolved to `nil` → the damage branch was silently skipped. The bug dates to the first dummy commit — dummies never took damage at all (the round 1 "dying fast" read was a misdiagnosis).
+
+- **Fix:** the Humanoid is now parented to the dummy Model (standard rig layout: Humanoid + HumanoidRootPart as siblings), and CombatService falls back to a recursive `FindFirstChildWhichIsA("Humanoid", true)` for rigs that nest the Humanoid deeper.
+- **Crosshair:** persistent center "+" in the HUD — first person hides the body, leaving nothing to aim with.
+- TTK check: ar_karma = 24 body / 36 head at 600 rpm → ~1.3 s to drop a 300 HP dummy on body shots.
+- Verified: stylua clean, `luau-analyze` clean, tests pass, rbxlx rebuilt.

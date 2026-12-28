@@ -197,7 +197,13 @@ local function handleShot(player: Player, payload: any)
 		endpoint = result.Position
 		local hitPart = result.Instance
 		local targetCharacter = hitPart:FindFirstAncestorWhichIsA("Model")
-		local targetHumanoid = targetCharacter and targetCharacter:FindFirstChildOfClass("Humanoid")
+		-- Direct child first (standard rigs), then a recursive fallback for
+		-- rigs that nest the Humanoid deeper (playtest round 5 bug).
+		local targetHumanoid = targetCharacter
+			and (
+				targetCharacter:FindFirstChildOfClass("Humanoid")
+				or targetCharacter:FindFirstChildWhichIsA("Humanoid", true)
+			)
 		if targetCharacter and targetHumanoid and targetHumanoid.Health > 0 then
 			local targetPlayer = Players:GetPlayerFromCharacter(targetCharacter)
 			-- Phase 1 feel-test targets: rigs tagged TestDummy by

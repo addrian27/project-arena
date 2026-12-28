@@ -107,7 +107,7 @@ end
 -- build is running. Playtest feedback loops kept hitting stale Studio
 -- windows showing an old in-memory copy; the sign makes that visible.
 -- If you do not see this sign, you are not running this build.
-local BUILD_MARKER = "BUILD v4 - 2026-12-28 (spawn fix: removed invalid SpawnLocation property)"
+local BUILD_MARKER = "BUILD v5 - 2026-12-28 (dummy damage fix: Humanoid parented to model)"
 
 local signAnchor = Instance.new("Part")
 signAnchor.Name = "BuildSign"

@@ -104,7 +104,7 @@ local function updateRecoil(dt: number)
 	end
 end
 
-local BUILD_TAG = "BUILD v4 - 2026-12-28"
+local BUILD_TAG = "BUILD v5 - 2026-12-28"
 
 local function ensureHud()
 	if hudGui then
@@ -113,6 +113,20 @@ local function ensureHud()
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "Phase1Hud"
 	gui.ResetOnSpawn = false
+
+	-- Crosshair: persistent center reference. First person hides the body
+	-- (CameraController), which otherwise leaves nothing to aim with.
+	local crosshair = Instance.new("TextLabel")
+	crosshair.Name = "Crosshair"
+	crosshair.Size = UDim2.new(0, 26, 0, 26)
+	crosshair.Position = UDim2.new(0.5, -13, 0.5, -13)
+	crosshair.BackgroundTransparency = 1
+	crosshair.TextColor3 = Color3.new(1, 1, 1)
+	crosshair.TextTransparency = 0.35
+	crosshair.TextScaled = true
+	crosshair.Text = "+"
+	crosshair.Font = Enum.Font.GothamBold
+	crosshair.Parent = gui
 
 	local hitmarker = Instance.new("TextLabel")
 	hitmarker.Name = "Hitmarker"

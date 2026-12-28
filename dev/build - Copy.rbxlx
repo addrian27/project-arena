@@ -1,0 +1,1889 @@
+<roblox version="4">
+  <Item class="ReplicatedStorage" referent="0">
+    <Properties>
+      <string name="Name">ReplicatedStorage</string>
+    </Properties>
+    <Item class="Folder" referent="1">
+      <Properties>
+        <string name="Name">Combat</string>
+      </Properties>
+      <Item class="ModuleScript" referent="2">
+        <Properties>
+          <string name="Name">Damage</string>
+          <string name="Source"><![CDATA[--!strict
+-- Pure damage model: hit zones, headshot multipliers, range falloff.
+-- Used by the server combat core; headless-testable (no Roblox types).
+
+local Weapons = require("../Config/Weapons")
+
+local Damage = {}
+
+Damage.FALLOFF_START_FRAC = 0.5 -- full damage up to this fraction of rangeStuds
+Damage.FALLOFF_MIN_MULTIPLIER = 0.7 -- damage multiplier at max range
+Damage.LEG_MULTIPLIER = 0.85
+
+export type HitZone = "Head" | "Body" | "Legs"
+
+local LEG_PARTS: { [string]: boolean } = {
+	LeftLeg = true,
+	RightLeg = true,
+	LeftFoot = true,
+	RightFoot = true,
+	LeftUpperLeg = true,
+	RightUpperLeg = true,
+	LeftLowerLeg = true,
+	RightLowerLeg = true,
+}
+
+-- Maps a Roblox part name to a hit zone (R6 + R15 names).
+-- Unknown parts default to Body (walls etc. are handled before this is called).
+function Damage.zoneForPartName(partName: string): HitZone
+	if partName == "Head" then
+		return "Head"
+	elseif LEG_PARTS[partName] then
+		return "Legs"
+	end
+	return "Body"
+end
+
+-- Linear falloff: 1.0 up to FALLOFF_START_FRAC of range, down to
+-- FALLOFF_MIN_MULTIPLIER at range, clamped beyond.
+function Damage.falloffMultiplier(distance: number, rangeStuds: number): number
+	local startDistance = rangeStuds * Damage.FALLOFF_START_FRAC
+	if distance <= startDistance then
+		return 1
+	elseif distance >= rangeStuds then
+		return Damage.FALLOFF_MIN_MULTIPLIER
+	end
+	local t = (distance - startDistance) / (rangeStuds - startDistance)
+	return 1 - t * (1 - Damage.FALLOFF_MIN_MULTIPLIER)
+end
+
+function Damage.compute(weapon: Weapons.Weapon, zone: HitZone, distance: number): number
+	local zoneMultiplier: number
+	if zone == "Head" then
+		zoneMultiplier = weapon.headshotMultiplier
+	elseif zone == "Legs" then
+		zoneMultiplier = Damage.LEG_MULTIPLIER
+	else
+		zoneMultiplier = 1
+	end
+	local falloff = Damage.falloffMultiplier(math.max(distance, 0), weapon.rangeStuds)
+	return weapon.damage * zoneMultiplier * falloff
+end
+
+return Damage
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Folder" referent="3">
+      <Properties>
+        <string name="Name">Config</string>
+      </Properties>
+      <Item class="ModuleScript" referent="4">
+        <Properties>
+          <string name="Name">Arena</string>
+          <string name="Source"><![CDATA[--!strict
+-- Greybox arena layout (Phase 1): pure data + validation.
+-- The server builds these parts at runtime (ArenaSetup); keeping the layout
+-- as data makes it reviewable, headless-testable, and easy to iterate on.
+
+local Arena = {}
+
+export type Vec3 = { x: number, y: number, z: number }
+
+export type PartSpec = {
+	name: string,
+	position: Vec3,
+	size: Vec3,
+	color: string, -- hex "#RRGGBB"; the server maps this to Color3
+}
+
+-- Arena bounds used by validation (studs).
+Arena.EXTENTS = { minX = -65, maxX = 65, minZ = -45, maxZ = 45, minY = -5, maxY = 25 }
+
+local function part(name: string, position: Vec3, size: Vec3, color: string): PartSpec
+	return { name = name, position = position, size = size, color = color }
+end
+
+Arena.Floor = part("Floor", { x = 0, y = -0.5, z = 0 }, { x = 120, y = 1, z = 80 }, "#3A3F47")
+
+Arena.Parts = {
+	-- Perimeter walls
+	part("Wall_North", { x = 0, y = 4.5, z = -40 }, { x = 120, y = 10, z = 1 }, "#565E6B"),
+	part("Wall_South", { x = 0, y = 4.5, z = 40 }, { x = 120, y = 10, z = 1 }, "#565E6B"),
+	part("Wall_West", { x = -60, y = 4.5, z = 0 }, { x = 1, y = 10, z = 80 }, "#565E6B"),
+	part("Wall_East", { x = 60, y = 4.5, z = 0 }, { x = 1, y = 10, z = 80 }, "#565E6B"),
+	-- Central cover spine
+	part("Cover_Center", { x = 0, y = 2.5, z = 0 }, { x = 2, y = 5, z = 24 }, "#8A94A6"),
+	-- Cover crates
+	part("Crate_A", { x = -20, y = 1.5, z = -12 }, { x = 6, y = 3, z = 6 }, "#A67C52"),
+	part("Crate_B", { x = 20, y = 1.5, z = 12 }, { x = 6, y = 3, z = 6 }, "#A67C52"),
+	part("Crate_C", { x = -20, y = 1.5, z = 12 }, { x = 6, y = 3, z = 6 }, "#A67C52"),
+	part("Crate_D", { x = 20, y = 1.5, z = -12 }, { x = 6, y = 3, z = 6 }, "#A67C52"),
+	-- Low side-lane walls
+	part("Lane_West", { x = -40, y = 1.5, z = 0 }, { x = 2, y = 3, z = 30 }, "#6B7585"),
+	part("Lane_East", { x = 40, y = 1.5, z = 0 }, { x = 2, y = 3, z = 30 }, "#6B7585"),
+}
+
+Arena.Spawns = {
+	{ x = -48, y = 3, z = -30 },
+	{ x = 48, y = 3, z = 30 },
+	{ x = -48, y = 3, z = 30 },
+	{ x = 48, y = 3, z = 30 },
+}
+
+-- Floor grid overlay (geometry rendered by ArenaSetup): spacing in studs
+-- plus the line color. A featureless floor gives players no motion or
+-- scale reference (playtest feedback round 1), so the greybox gets one.
+Arena.GridSpacing = 10
+Arena.GridColor = "#77839A"
+
+local function checkSpec(spec: PartSpec, label: string): (boolean, string?)
+	if #spec.name == 0 then
+		return false, label .. ": empty name"
+	end
+	if spec.size.x <= 0 or spec.size.y <= 0 or spec.size.z <= 0 then
+		return false, label .. " (" .. spec.name .. "): non-positive size"
+	end
+	local p = spec.position
+	if p.x < Arena.EXTENTS.minX or p.x > Arena.EXTENTS.maxX then
+		return false, label .. " (" .. spec.name .. "): x outside arena extents"
+	end
+	if p.z < Arena.EXTENTS.minZ or p.z > Arena.EXTENTS.maxZ then
+		return false, label .. " (" .. spec.name .. "): z outside arena extents"
+	end
+	if p.y < Arena.EXTENTS.minY or p.y > Arena.EXTENTS.maxY then
+		return false, label .. " (" .. spec.name .. "): y outside arena extents"
+	end
+	return true, nil
+end
+
+function Arena.validate(): (boolean, string?)
+	local okFloor, errFloor = checkSpec(Arena.Floor, "Floor")
+	if not okFloor then
+		return false, errFloor
+	end
+	for i, spec in ipairs(Arena.Parts) do
+		local ok, err = checkSpec(spec, "Part #" .. i)
+		if not ok then
+			return false, err
+		end
+	end
+	if #Arena.Spawns < 2 then
+		return false, "need at least 2 spawn points"
+	end
+	for i, s in ipairs(Arena.Spawns) do
+		if s.y <= 0 then
+			return false, "spawn #" .. i .. " must be above the floor"
+		end
+		if
+			s.x < Arena.EXTENTS.minX
+			or s.x > Arena.EXTENTS.maxX
+			or s.z < Arena.EXTENTS.minZ
+			or s.z > Arena.EXTENTS.maxZ
+		then
+			return false, "spawn #" .. i .. " outside arena extents"
+		end
+	end
+	return true, nil
+end
+
+return Arena
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="5">
+        <Properties>
+          <string name="Name">Modes</string>
+          <string name="Source"><![CDATA[--!strict
+-- Game-mode rules. Pure data, headless-testable. The server reads these to
+-- run match state machines; the client reads them for HUD/scoreboard labels.
+
+export type ModeId = "Duel" | "TeamDuel" | "FreeForAll"
+
+export type ModeRules = {
+	id: ModeId,
+	displayName: string,
+	-- Round-based modes (Duel, Team Duel):
+	roundsToWin: number?,
+	-- Timer-based modes (Free For All):
+	roundSeconds: number?,
+	pointsToWin: number?,
+	pointsPerKill: number?,
+	-- Common:
+	maxPlayers: number,
+	allowsMidJoin: boolean,
+}
+
+local Modes = {}
+
+Modes.All = {
+	Duel = {
+		id = "Duel",
+		displayName = "Duel",
+		roundsToWin = 5,
+		maxPlayers = 2,
+		allowsMidJoin = false,
+	},
+	TeamDuel = {
+		id = "TeamDuel",
+		displayName = "Team Duel",
+		roundsToWin = 5,
+		maxPlayers = 10,
+		allowsMidJoin = false,
+	},
+	FreeForAll = {
+		id = "FreeForAll",
+		displayName = "Free For All",
+		roundSeconds = 480,
+		pointsToWin = 250,
+		pointsPerKill = 2,
+		maxPlayers = 16,
+		allowsMidJoin = true,
+	},
+} :: { [ModeId]: ModeRules }
+
+function Modes.isValid(id: string): boolean
+	return Modes.All[id :: ModeId] ~= nil
+end
+
+return Modes
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="6">
+        <Properties>
+          <string name="Name">Movement</string>
+          <string name="Source"><![CDATA[--!strict
+-- Movement tuning + pure state helpers for the Phase 1 controller.
+-- Pure Luau (no Roblox types) so slide/sprint timing is headless-testable;
+-- the Roblox-side controller consumes these constants and helpers.
+
+local Movement = {}
+
+-- Speeds (studs/s)
+Movement.WalkSpeed = 16
+Movement.SprintSpeed = 24
+Movement.SlideSpeed = 36
+
+-- Slide timing (seconds)
+Movement.SlideDuration = 0.55 -- total slide time
+Movement.SlideHopWindow = 0.2 -- jumping within this window after slide start = slide-hop
+Movement.SlideCooldown = 0.35 -- must wait this long after a slide before sliding again
+
+export type MovementState = "Walk" | "Sprint" | "Slide" | "Air"
+
+-- Target ground speed for a state. "Air" keeps the caller's current speed,
+-- so it returns nil and lets the controller decide.
+function Movement.speedFor(state: MovementState): number?
+	if state == "Walk" then
+		return Movement.WalkSpeed
+	elseif state == "Sprint" then
+		return Movement.SprintSpeed
+	elseif state == "Slide" then
+		return Movement.SlideSpeed
+	end
+	return nil
+end
+
+-- True when a jump input at `slideElapsed` seconds into a slide produces a slide-hop.
+function Movement.isSlideHop(slideElapsed: number): boolean
+	return slideElapsed >= 0 and slideElapsed <= Movement.SlideHopWindow
+end
+
+-- True while the slide itself is still running.
+function Movement.isSlideActive(slideElapsed: number): boolean
+	return slideElapsed >= 0 and slideElapsed < Movement.SlideDuration
+end
+
+-- True when a new slide may start (cooldown fully elapsed).
+function Movement.canStartSlide(cooldownRemaining: number): boolean
+	return cooldownRemaining <= 0
+end
+
+return Movement
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="7">
+        <Properties>
+          <string name="Name">Ranks</string>
+          <string name="Source"><![CDATA[--!strict
+-- Ranked tiers keyed by MMR. Boundaries are inclusive at the lower edge.
+-- Pure data + pure lookup, headless-testable.
+
+export type RankTier = "Bronze" | "Silver" | "Gold" | "Platinum" | "Diamond" | "Rival" | "Legend"
+
+local Ranks = {}
+
+Ranks.Tiers = {
+	{ name = "Bronze", minMMR = 0 },
+	{ name = "Silver", minMMR = 1100 },
+	{ name = "Gold", minMMR = 1250 },
+	{ name = "Platinum", minMMR = 1400 },
+	{ name = "Diamond", minMMR = 1550 },
+	{ name = "Rival", minMMR = 1750 },
+	{ name = "Legend", minMMR = 1950 },
+} :: { { name: RankTier, minMMR: number } }
+
+function Ranks.tierForMMR(mmr: number): RankTier
+	local current: RankTier = "Bronze"
+	for _, tier in ipairs(Ranks.Tiers) do
+		if mmr >= tier.minMMR then
+			current = tier.name
+		end
+	end
+	return current
+end
+
+return Ranks
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="8">
+        <Properties>
+          <string name="Name">Weapons</string>
+          <string name="Source"><![CDATA[--!strict
+-- Weapon configuration: single source of truth for client presentation and
+-- server-side combat simulation. Pure data + pure validation (headless-testable).
+-- Balance numbers are starting values; tune via playtesting (GAME_PLAN.md §12).
+
+export type WeaponCategory = "Primary" | "Secondary" | "Melee" | "Utility"
+export type WeaponTier = "Standard" | "Prime" | "Contraband"
+
+export type Weapon = {
+	id: string,
+	name: string,
+	category: WeaponCategory,
+	tier: WeaponTier,
+	damage: number,
+	headshotMultiplier: number,
+	fireRateRpm: number,
+	magSize: number,
+	reloadSeconds: number,
+	spreadDegrees: number,
+	rangeStuds: number,
+	hitscan: boolean,
+}
+
+local Weapons = {}
+
+local CATEGORIES: { [string]: boolean } = {
+	Primary = true,
+	Secondary = true,
+	Melee = true,
+	Utility = true,
+}
+
+local TIERS: { [string]: boolean } = {
+	Standard = true,
+	Prime = true,
+	Contraband = true,
+}
+
+Weapons.All = {
+	{
+		id = "ar_karma",
+		name = "Karma",
+		category = "Primary",
+		tier = "Standard",
+		damage = 24,
+		headshotMultiplier = 1.5,
+		fireRateRpm = 600,
+		magSize = 30,
+		reloadSeconds = 2.1,
+		spreadDegrees = 1.1,
+		rangeStuds = 350,
+		hitscan = true,
+	},
+	{
+		id = "ar_stormcaller",
+		name = "Stormcaller",
+		category = "Primary",
+		tier = "Prime",
+		damage = 27,
+		headshotMultiplier = 1.4,
+		fireRateRpm = 520,
+		magSize = 28,
+		reloadSeconds = 2.3,
+		spreadDegrees = 0.9,
+		rangeStuds = 400,
+		hitscan = true,
+	},
+	{
+		id = "smg_viper",
+		name = "Viper",
+		category = "Primary",
+		tier = "Standard",
+		damage = 17,
+		headshotMultiplier = 1.35,
+		fireRateRpm = 900,
+		magSize = 32,
+		reloadSeconds = 1.8,
+		spreadDegrees = 1.8,
+		rangeStuds = 200,
+		hitscan = true,
+	},
+	{
+		id = "sniper_longshot",
+		name = "Longshot",
+		category = "Primary",
+		tier = "Standard",
+		damage = 95,
+		headshotMultiplier = 2.0,
+		fireRateRpm = 45,
+		magSize = 5,
+		reloadSeconds = 3.2,
+		spreadDegrees = 0.1,
+		rangeStuds = 1000,
+		hitscan = true,
+	},
+	{
+		id = "sg_breach",
+		name = "Breach",
+		category = "Primary",
+		tier = "Standard",
+		damage = 12,
+		headshotMultiplier = 1.0,
+		fireRateRpm = 150,
+		magSize = 8,
+		reloadSeconds = 2.8,
+		spreadDegrees = 4.5,
+		rangeStuds = 120,
+		hitscan = true,
+	},
+	{
+		id = "pistol_snub",
+		name = "Snub",
+		category = "Secondary",
+		tier = "Standard",
+		damage = 26,
+		headshotMultiplier = 1.6,
+		fireRateRpm = 320,
+		magSize = 12,
+		reloadSeconds = 1.4,
+		spreadDegrees = 0.8,
+		rangeStuds = 250,
+		hitscan = true,
+	},
+	{
+		id = "revolver_warden",
+		name = "Warden",
+		category = "Secondary",
+		tier = "Prime",
+		damage = 55,
+		headshotMultiplier = 1.8,
+		fireRateRpm = 160,
+		magSize = 6,
+		reloadSeconds = 2.2,
+		spreadDegrees = 0.5,
+		rangeStuds = 300,
+		hitscan = true,
+	},
+	{
+		id = "katana",
+		name = "Katana",
+		category = "Melee",
+		tier = "Standard",
+		damage = 65,
+		headshotMultiplier = 1.0,
+		fireRateRpm = 120,
+		magSize = 0,
+		reloadSeconds = 0,
+		spreadDegrees = 0,
+		rangeStuds = 12,
+		hitscan = false,
+	},
+	{
+		id = "hammer",
+		name = "Hammer",
+		category = "Melee",
+		tier = "Standard",
+		damage = 100,
+		headshotMultiplier = 1.0,
+		fireRateRpm = 60,
+		magSize = 0,
+		reloadSeconds = 0,
+		spreadDegrees = 0,
+		rangeStuds = 14,
+		hitscan = false,
+	},
+	{
+		id = "flashbang",
+		name = "Flashbang",
+		category = "Utility",
+		tier = "Standard",
+		damage = 0,
+		headshotMultiplier = 1.0,
+		fireRateRpm = 60,
+		magSize = 1,
+		reloadSeconds = 5.0,
+		spreadDegrees = 0,
+		rangeStuds = 60,
+		hitscan = false,
+	},
+} :: { Weapon }
+
+Weapons.ByID = {} :: { [string]: Weapon }
+for _, weapon in ipairs(Weapons.All) do
+	Weapons.ByID[weapon.id] = weapon
+end
+
+-- Validates one weapon row. Returns (true, nil) or (false, reason).
+function Weapons.validate(weapon: Weapon): (boolean, string?)
+	if type(weapon.id) ~= "string" or #weapon.id == 0 then
+		return false, "id must be a non-empty string"
+	end
+	if type(weapon.name) ~= "string" or #weapon.name == 0 then
+		return false, weapon.id .. ": name must be a non-empty string"
+	end
+	if not CATEGORIES[weapon.category] then
+		return false, weapon.id .. ": unknown category " .. tostring(weapon.category)
+	end
+	if not TIERS[weapon.tier] then
+		return false, weapon.id .. ": unknown tier " .. tostring(weapon.tier)
+	end
+	if type(weapon.damage) ~= "number" or weapon.damage < 0 then
+		return false, weapon.id .. ": damage must be >= 0"
+	end
+	if type(weapon.headshotMultiplier) ~= "number" or weapon.headshotMultiplier < 1 then
+		return false, weapon.id .. ": headshotMultiplier must be >= 1"
+	end
+	if type(weapon.fireRateRpm) ~= "number" or weapon.fireRateRpm <= 0 then
+		return false, weapon.id .. ": fireRateRpm must be > 0"
+	end
+	if type(weapon.magSize) ~= "number" or weapon.magSize < 0 then
+		return false, weapon.id .. ": magSize must be >= 0"
+	end
+	if type(weapon.reloadSeconds) ~= "number" or weapon.reloadSeconds < 0 then
+		return false, weapon.id .. ": reloadSeconds must be >= 0"
+	end
+	if type(weapon.spreadDegrees) ~= "number" or weapon.spreadDegrees < 0 then
+		return false, weapon.id .. ": spreadDegrees must be >= 0"
+	end
+	if type(weapon.rangeStuds) ~= "number" or weapon.rangeStuds <= 0 then
+		return false, weapon.id .. ": rangeStuds must be > 0"
+	end
+	if type(weapon.hitscan) ~= "boolean" then
+		return false, weapon.id .. ": hitscan must be a boolean"
+	end
+	return true, nil
+end
+
+-- Validates the whole catalog, including id uniqueness. Called by CI tests.
+function Weapons.validateAll(): (boolean, string?)
+	local seen: { [string]: boolean } = {}
+	for _, weapon in ipairs(Weapons.All) do
+		local ok, err = Weapons.validate(weapon)
+		if not ok then
+			return false, err
+		end
+		if seen[weapon.id] then
+			return false, "duplicate weapon id: " .. weapon.id
+		end
+		seen[weapon.id] = true
+	end
+	return true, nil
+end
+
+return Weapons
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Folder" referent="9">
+      <Properties>
+        <string name="Name">Net</string>
+      </Properties>
+      <Item class="ModuleScript" referent="10">
+        <Properties>
+          <string name="Name">Contract</string>
+          <string name="Source"><![CDATA[--!strict
+-- Networking contract: remote names + server-side payload validation.
+-- Pure Luau (no Roblox types) so it is headless-testable; the Roblox-side
+-- wiring created in Phase 1 references these names and validators.
+
+local Contract = {}
+
+Contract.RemoteEvents = {
+	ShotReport = "ShotReport", -- client -> server: a shot was fired (server simulates)
+	HitConfirmed = "HitConfirmed", -- server -> client: your shot registered (feedback/FX)
+	QueuedForMatch = "QueuedForMatch", -- server -> client: teleport/lobby ready
+	RoundEnd = "RoundEnd", -- server -> client: round result for HUD
+	MatchResults = "MatchResults", -- server -> client: final scoreboard
+	EmotePlayed = "EmotePlayed", -- client -> server: emote broadcast
+}
+
+Contract.RemoteFunctions = {
+	LoadProfileSummary = "LoadProfileSummary", -- client -> server: rank/keys for HUD
+	BuyCosmetic = "BuyCosmetic", -- client -> server: atomic key purchase (idempotent)
+}
+
+local function isFiniteNumber(v: any): boolean
+	return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
+end
+
+local function validateVector(v: any, fieldPath: string): (boolean, string?)
+	if type(v) ~= "table" then
+		return false, fieldPath .. " must be a table (x, y, z)"
+	end
+	for _, axis in ipairs({ "x", "y", "z" }) do
+		if not isFiniteNumber((v :: any)[axis]) then
+			return false, fieldPath .. "." .. axis .. " must be a finite number"
+		end
+	end
+	return true, nil
+end
+
+-- Server-authoritative shot reports: the client only reports; the server
+-- simulates and decides. Malformed or missing fields are rejected outright.
+function Contract.validateShotReport(payload: any): (boolean, string?)
+	if type(payload) ~= "table" then
+		return false, "payload must be a table"
+	end
+	local p = payload :: { [string]: any }
+	if type(p.weaponId) ~= "string" or #p.weaponId == 0 then
+		return false, "weaponId must be a non-empty string"
+	end
+	if not isFiniteNumber(p.clientTime) then
+		return false, "clientTime must be a finite number"
+	end
+	local okOrigin, errOrigin = validateVector(p.origin, "origin")
+	if not okOrigin then
+		return false, errOrigin
+	end
+	local okDirection, errDirection = validateVector(p.direction, "direction")
+	if not okDirection then
+		return false, errDirection
+	end
+	return true, nil
+end
+
+return Contract
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Folder" referent="11">
+      <Properties>
+        <string name="Name">Util</string>
+      </Properties>
+      <Item class="ModuleScript" referent="12">
+        <Properties>
+          <string name="Name">Elo</string>
+          <string name="Source"><![CDATA[--!strict
+-- Pure Elo/MMR math. No Roblox dependencies, so it is headless-testable
+-- under lune and shared unchanged by client display and server authority.
+
+local Elo = {}
+
+-- Probability that A scores against B (0..1).
+function Elo.expectedScore(ratingA: number, ratingB: number): number
+	return 1 / (1 + 10 ^ ((ratingB - ratingA) / 400))
+end
+
+-- score: 1 = win, 0.5 = draw, 0 = loss. Returns the updated rating.
+function Elo.update(rating: number, opponentRating: number, score: number, kFactor: number?): number
+	local k = kFactor or 32
+	return rating + k * (score - Elo.expectedScore(rating, opponentRating))
+end
+
+-- Convenience for 1v1 resolution. Total rating is conserved.
+function Elo.applyMatch(ratingA: number, ratingB: number, scoreA: number, kFactor: number?): (number, number)
+	local newA = Elo.update(ratingA, ratingB, scoreA, kFactor)
+	local newB = Elo.update(ratingB, ratingA, 1 - scoreA, kFactor)
+	return newA, newB
+end
+
+return Elo
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="13">
+        <Properties>
+          <string name="Name">Grants</string>
+          <string name="Source"><![CDATA[--!strict
+-- Idempotent reward-grant helpers (anti-dupe). Pure functions over a
+-- processed-keys table; the server persists `processed` with the profile
+-- so retries (crash recovery, re-teleport) can never double-grant.
+
+local Grants = {}
+
+-- Deterministic key for one grantable event, e.g. "match-42|7|keys".
+function Grants.makeKey(matchId: string, playerId: number, grantType: string): string
+	return ("%s|%d|%s"):format(matchId, playerId, grantType)
+end
+
+function Grants.alreadyGranted(processed: { [string]: boolean }, key: string): boolean
+	return processed[key] == true
+end
+
+-- Claims a grant exactly once: returns the key the first time, nil afterwards.
+function Grants.claimOnce(processed: { [string]: boolean }, key: string): string?
+	if Grants.alreadyGranted(processed, key) then
+		return nil
+	end
+	processed[key] = true
+	return key
+end
+
+return Grants
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="14">
+        <Properties>
+          <string name="Name">RateLimiter</string>
+          <string name="Source"><![CDATA[--!strict
+-- Token-bucket rate limiter with an injected clock, so behavior is fully
+-- deterministic under test (server passes os.clock(); tests pass fake times).
+
+local RateLimiter = {}
+
+export type Bucket = {
+	tokens: number,
+	capacity: number,
+	refillPerSecond: number,
+	lastRefill: number,
+}
+
+function RateLimiter.new(capacity: number, refillPerSecond: number, now: number?): Bucket
+	return {
+		tokens = capacity,
+		capacity = capacity,
+		refillPerSecond = refillPerSecond,
+		lastRefill = now or 0,
+	}
+end
+
+function RateLimiter.refill(bucket: Bucket, now: number): ()
+	local elapsed = math.max(0, now - bucket.lastRefill)
+	bucket.tokens = math.min(bucket.capacity, bucket.tokens + elapsed * bucket.refillPerSecond)
+	bucket.lastRefill = now
+end
+
+-- Consumes `amount` tokens (default 1). Returns true if allowed.
+function RateLimiter.tryConsume(bucket: Bucket, now: number, amount: number?): boolean
+	local cost = amount or 1
+	RateLimiter.refill(bucket, now)
+	if bucket.tokens >= cost then
+		bucket.tokens -= cost
+		return true
+	end
+	return false
+end
+
+return RateLimiter
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="ServerScriptService" referent="15">
+    <Properties>
+      <string name="Name">ServerScriptService</string>
+    </Properties>
+    <Item class="Script" referent="16">
+      <Properties>
+        <string name="Name">ArenaSetup</string>
+        <token name="RunContext">0</token>
+        <string name="Source"><![CDATA[--!strict
+-- Builds the Phase 1 greybox arena from repeatable/Config/Arena data at
+-- server start. Keeping the layout as pure data (validated + tested) means
+-- the greybox is reviewable and swap-friendly when the real map lands.
+
+print("[ProjectArena] ArenaSetup script started")
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Arena = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("Arena"))
+
+local ok, err = Arena.validate()
+if not ok then
+	error("Arena config invalid: " .. tostring(err), 0)
+end
+
+local arenaFolder = Instance.new("Folder")
+arenaFolder.Name = "Arena"
+-- Parent immediately: if any later decorative step errors, the floor and
+-- parts already exist, and the red error shows exactly where it died.
+arenaFolder.Parent = Workspace
+
+local function makePart(spec: Arena.PartSpec, parent: Instance): BasePart
+	local part = Instance.new("Part")
+	part.Name = spec.name
+	part.Anchored = true
+	part.CanCollide = true
+	part.Size = Vector3.new(spec.size.x, spec.size.y, spec.size.z)
+	part.CFrame = CFrame.new(spec.position.x, spec.position.y, spec.position.z)
+	local colorOk, color = pcall(Color3.fromHex, spec.color)
+	part.Color = if colorOk then color else Color3.fromRGB(120, 130, 145)
+	part.Material = Enum.Material.Concrete
+	part.Parent = parent
+	return part
+end
+
+makePart(Arena.Floor, arenaFolder)
+for _, spec in ipairs(Arena.Parts) do
+	makePart(spec, arenaFolder)
+end
+
+-- Floor grid: thin non-colliding lines every GridSpacing studs. Gives the
+-- flat greybox a motion/scale reference (playtest feedback: "no sense of
+-- moving in space"). Non-colliding and non-querying so shots and movement
+-- ignore them.
+local gridColor = Color3.fromRGB(119, 131, 154)
+local gridColorOk, gridCol = pcall(Color3.fromHex, Arena.GridColor)
+if gridColorOk then
+	gridColor = gridCol
+end
+local halfX = Arena.Floor.size.x / 2
+local halfZ = Arena.Floor.size.z / 2
+for x = -halfX, halfX, Arena.GridSpacing do
+	local line = Instance.new("Part")
+	line.Name = "Grid_X_" .. x
+	line.Size = Vector3.new(0.2, 0.12, halfZ * 2)
+	line.CFrame = CFrame.new(x, 0.08, 0)
+	line.Anchored = true
+	line.CanCollide = false
+	line.CanQuery = false
+	line.Color = gridColor
+	line.Material = Enum.Material.SmoothPlastic
+	line.Parent = arenaFolder
+end
+for z = -halfZ, halfZ, Arena.GridSpacing do
+	local line = Instance.new("Part")
+	line.Name = "Grid_Z_" .. z
+	line.Size = Vector3.new(halfX * 2, 0.12, 0.2)
+	line.CFrame = CFrame.new(0, 0.08, z)
+	line.Anchored = true
+	line.CanCollide = false
+	line.CanQuery = false
+	line.Color = gridColor
+	line.Material = Enum.Material.SmoothPlastic
+	line.Parent = arenaFolder
+end
+
+-- Spawn markers: SpawnLocations keep Phase 2 match logic simple; Phase 1
+-- respawn placement is handled manually by CombatService. Each trigger gets
+-- a visible pad on the floor so players can see where spawns are.
+for i, spawn in ipairs(Arena.Spawns) do
+	local spawnLocation = Instance.new("SpawnLocation")
+	spawnLocation.Name = "Spawn_" .. i
+	spawnLocation.Anchored = true
+	spawnLocation.Neutral = true
+	spawnLocation.Duration = 0
+	spawnLocation.Transparency = 1
+	spawnLocation.CanCollide = false
+	spawnLocation.CFrame = CFrame.new(spawn.x, spawn.y, spawn.z)
+	spawnLocation.Parent = arenaFolder
+
+	local pad = Instance.new("Part")
+	pad.Name = "SpawnPad_" .. i
+	pad.Size = Vector3.new(8, 0.15, 8)
+	pad.CFrame = CFrame.new(spawn.x, 0.075, spawn.z)
+	pad.Anchored = true
+	pad.CanCollide = false
+	pad.CanQuery = false
+	pad.Color = Color3.fromRGB(46, 134, 222)
+	pad.Material = Enum.Material.SmoothPlastic
+	pad.Transparency = 0.25
+	pad.Parent = arenaFolder
+end
+
+-- Build marker: a floating sign so playtests can verify at a glance which
+-- build is running. Playtest feedback loops kept hitting stale Studio
+-- windows showing an old in-memory copy; the sign makes that visible.
+-- If you do not see this sign, you are not running this build.
+local BUILD_MARKER = "BUILD v4 - 2026-12-28 (spawn fix: removed invalid SpawnLocation property)"
+
+local signAnchor = Instance.new("Part")
+signAnchor.Name = "BuildSign"
+signAnchor.Size = Vector3.new(1, 1, 1)
+signAnchor.CFrame = CFrame.new(0, 16, 0)
+signAnchor.Anchored = true
+signAnchor.CanCollide = false
+signAnchor.CanQuery = false
+signAnchor.Transparency = 1
+signAnchor.Parent = arenaFolder
+
+local sign = Instance.new("BillboardGui")
+sign.Name = "BuildSignGui"
+sign.Size = UDim2.new(12, 0, 1.4, 0)
+sign.StudsOffset = Vector3.new(0, 1.2, 0)
+sign.Adornee = signAnchor
+sign.AlwaysOnTop = true
+sign.MaxDistance = 1000
+sign.Parent = signAnchor
+
+local signText = Instance.new("TextLabel")
+signText.Name = "Text"
+signText.Size = UDim2.fromScale(1, 1)
+signText.BackgroundTransparency = 1
+signText.TextColor3 = Color3.fromRGB(120, 220, 255)
+signText.TextScaled = true
+signText.Font = Enum.Font.GothamBold
+signText.Text = BUILD_MARKER
+signText.Parent = sign
+
+print("[ProjectArena] " .. BUILD_MARKER)
+print(("[ProjectArena] arena built: floor + %d parts + grid + %d spawn pads"):format(#Arena.Parts, #Arena.Spawns))
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="Folder" referent="17">
+      <Properties>
+        <string name="Name">Combat</string>
+      </Properties>
+      <Item class="Script" referent="18">
+        <Properties>
+          <string name="Name">CombatService</string>
+          <token name="RunContext">0</token>
+          <string name="Source"><![CDATA[--!strict
+-- Phase 1 server combat core (authoritative):
+-- creates the remotes, validates shot reports, raycasts on the server,
+-- applies damage, auto-reloads, respawns, and broadcasts HitConfirmed.
+-- Anti-cheat posture (GAME_PLAN §8): the client only reports; every
+-- decision (rate, ammo, hit, damage) is made here.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Contract = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Contract"))
+local Weapons = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("Weapons"))
+local Damage = require(ReplicatedStorage:WaitForChild("Combat"):WaitForChild("Damage"))
+local RateLimiter = require(ReplicatedStorage:WaitForChild("Util"):WaitForChild("RateLimiter"))
+local Arena = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("Arena"))
+
+-- Rate limit: one token bucket per player. Capacity 4 + 15 shots/s refill
+-- covers the fastest weapon (Viper, 900 rpm = 15/s) plus slack; the
+-- per-weapon interval check below enforces exact fire rates.
+local BUCKET_CAPACITY = 4
+local BUCKET_REFILL_PER_SECOND = 15
+local RESPAWN_SECONDS = 3
+local MAX_HEALTH = 100
+
+-- Remotes -----------------------------------------------------------------
+
+local remotesFolder = Instance.new("Folder")
+remotesFolder.Name = "Remotes"
+
+local function makeRemote(name: string): RemoteEvent
+	local remote = Instance.new("RemoteEvent")
+	remote.Name = name
+	remote.Parent = remotesFolder
+	return remote
+end
+
+local shotReportRemote = makeRemote(Contract.RemoteEvents.ShotReport)
+local hitConfirmedRemote = makeRemote(Contract.RemoteEvents.HitConfirmed)
+remotesFolder.Parent = ReplicatedStorage
+
+-- Per-player server state ---------------------------------------------------
+
+type PlayerState = {
+	ammo: { [string]: number },
+	lastShotAt: { [string]: number },
+	reloadingUntil: { [string]: number },
+	rateBucket: RateLimiter.Bucket,
+}
+
+local states: { [number]: PlayerState } = {}
+
+local function getOrCreateState(player: Player): PlayerState
+	local existing = states[player.UserId]
+	if existing then
+		return existing
+	end
+	local fresh: PlayerState = {
+		ammo = {},
+		lastShotAt = {},
+		reloadingUntil = {},
+		rateBucket = RateLimiter.new(BUCKET_CAPACITY, BUCKET_REFILL_PER_SECOND, os.clock()),
+	}
+	for _, weapon in ipairs(Weapons.All) do
+		fresh.ammo[weapon.id] = weapon.magSize
+		fresh.lastShotAt[weapon.id] = 0
+		fresh.reloadingUntil[weapon.id] = 0
+	end
+	states[player.UserId] = fresh
+	return fresh
+end
+
+-- Characters ----------------------------------------------------------------
+
+local function pickSpawnPosition(): Vector3
+	local spawns = Arena.Spawns
+	if #spawns == 0 then
+		return Vector3.new(0, 5, 0)
+	end
+	local spawn = spawns[math.random(1, #spawns)]
+	return Vector3.new(spawn.x, spawn.y, spawn.z)
+end
+
+local function setupCharacter(player: Player, character: Model)
+	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
+	humanoid.MaxHealth = MAX_HEALTH
+	humanoid.Health = MAX_HEALTH
+
+	-- Refill magazines on every spawn.
+	local state = getOrCreateState(player)
+	for _, weapon in ipairs(Weapons.All) do
+		state.ammo[weapon.id] = weapon.magSize
+		state.lastShotAt[weapon.id] = 0
+		state.reloadingUntil[weapon.id] = 0
+	end
+
+	-- Place at a random arena spawn (Phase 1 has no spawn-room logic yet).
+	task.defer(function()
+		if character.Parent == nil then
+			return
+		end
+		local root = character:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then
+			(root :: BasePart).CFrame = CFrame.new(pickSpawnPosition())
+		end
+	end)
+
+	humanoid.Died:Connect(function()
+		task.wait(RESPAWN_SECONDS)
+		if player.Parent then
+			player:LoadCharacter()
+		end
+	end)
+end
+
+-- Shot handling ---------------------------------------------------------------
+
+local raycastParams = RaycastParams.new()
+raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+
+local function handleShot(player: Player, payload: any)
+	local character = player.Character
+	if not character then
+		return
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not humanoid or humanoid.Health <= 0 then
+		return
+	end
+
+	local valid = Contract.validateShotReport(payload)
+	if not valid then
+		return -- malformed report: drop outright
+	end
+	local p = payload :: { [string]: any }
+
+	local weapon = Weapons.ByID[p.weaponId]
+	if not weapon or not weapon.hitscan then
+		return
+	end
+
+	local state = getOrCreateState(player)
+	local now = os.clock()
+
+	-- Global anti-spam bucket.
+	if not RateLimiter.tryConsume(state.rateBucket, now, 1) then
+		return
+	end
+
+	-- Per-weapon fire-rate interval (exact rpm enforcement).
+	local minInterval = 60 / weapon.fireRateRpm
+	if now - state.lastShotAt[weapon.id] < minInterval then
+		return
+	end
+
+	-- Server-side auto-reload when the magazine is empty.
+	if now < state.reloadingUntil[weapon.id] then
+		return -- still reloading; ignore this trigger pull
+	end
+	if state.ammo[weapon.id] <= 0 then
+		state.ammo[weapon.id] = weapon.magSize
+		state.reloadingUntil[weapon.id] = now + weapon.reloadSeconds
+		hitConfirmedRemote:FireAllClients({
+			shooterId = player.UserId,
+			hit = false,
+			reloading = true,
+			ammoLeft = weapon.magSize,
+		})
+		return
+	end
+
+	state.lastShotAt[weapon.id] = now
+	state.ammo[weapon.id] -= 1
+
+	-- Server-authoritative raycast from the reported origin along the
+	-- reported direction. Phase 1 trusts the direction (structure, rate, and
+	-- ammo are all validated); aim-snap analysis comes with the anti-cheat
+	-- pass later.
+	local originVec = Vector3.new(p.origin.x, p.origin.y, p.origin.z)
+	local directionVec = Vector3.new(p.direction.x, p.direction.y, p.direction.z)
+	if directionVec.Magnitude < 0.001 then
+		return
+	end
+	local direction = directionVec.Unit
+
+	raycastParams.FilterDescendantsInstances = { character }
+	local result = Workspace:Raycast(originVec, direction * weapon.rangeStuds, raycastParams)
+
+	local endpoint: Vector3
+	local hitPlayer: Player? = nil
+	local hitTarget = false -- true for players and tagged test dummies
+	local zone: Damage.HitZone? = nil
+	local damage = 0
+	local killed = false
+
+	if result then
+		endpoint = result.Position
+		local hitPart = result.Instance
+		local targetCharacter = hitPart:FindFirstAncestorWhichIsA("Model")
+		local targetHumanoid = targetCharacter and targetCharacter:FindFirstChildOfClass("Humanoid")
+		if targetCharacter and targetHumanoid and targetHumanoid.Health > 0 then
+			local targetPlayer = Players:GetPlayerFromCharacter(targetCharacter)
+			-- Phase 1 feel-test targets: rigs tagged TestDummy by
+			-- TestDummies.server. Same damage path as players; they get no
+			-- victimId (they are not players).
+			local isTestDummy = targetCharacter:GetAttribute("TestDummy") == true
+			if targetPlayer or isTestDummy then
+				if targetPlayer then
+					hitPlayer = targetPlayer
+				end
+				hitTarget = true
+				local zoneNow = Damage.zoneForPartName(hitPart.Name)
+				zone = zoneNow
+				local distance = (result.Position - originVec).Magnitude
+				damage = Damage.compute(weapon, zoneNow, distance)
+				targetHumanoid:TakeDamage(damage, player)
+				killed = targetHumanoid.Health <= 0
+			end
+		end
+	else
+		endpoint = originVec + direction * weapon.rangeStuds
+	end
+
+	-- Broadcast to everyone: the shooter gets feedback/FX; others will show
+	-- tracers + a kill feed in Phase 2.
+	hitConfirmedRemote:FireAllClients({
+		shooterId = player.UserId,
+		victimId = if hitPlayer then hitPlayer.UserId else nil,
+		hit = hitTarget,
+		zone = zone,
+		damage = damage,
+		kill = killed,
+		reloading = false,
+		ammoLeft = state.ammo[weapon.id],
+		endpoint = { x = endpoint.X, y = endpoint.Y, z = endpoint.Z },
+	})
+end
+
+-- Wiring ----------------------------------------------------------------------
+
+Players.PlayerAdded:Connect(function(player: Player)
+	getOrCreateState(player)
+	player.CharacterAdded:Connect(function(character: Model)
+		setupCharacter(player, character)
+	end)
+	if player.Character then
+		setupCharacter(player, player.Character)
+	end
+end)
+
+Players.PlayerRemoving:Connect(function(player: Player)
+	states[player.UserId] = nil
+end)
+
+-- Players already in-game when this script starts (edge case; normally none).
+for _, player in ipairs(Players:GetPlayers()) do
+	getOrCreateState(player)
+	player.CharacterAdded:Connect(function(character: Model)
+		setupCharacter(player, character)
+	end)
+end
+
+shotReportRemote.OnServerEvent:Connect(function(player: Player, payload: any)
+	local ok, err = pcall(handleShot, player, payload)
+	if not ok then
+		-- Never let a bad payload kill the service; log for review.
+		warn("[CombatService] shot handler error: " .. tostring(err))
+	end
+end)
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Script" referent="19">
+      <Properties>
+        <string name="Name">TestDummies</string>
+        <token name="RunContext">0</token>
+        <string name="Source"><![CDATA[--!strict
+-- Phase 1 feel-test targets: spawns anchored dummy rigs that the combat
+-- service can damage (they carry a TestDummy attribute — see
+-- CombatService.server.luau). Pure test scaffolding: real bots/players
+-- replace these from Phase 2 on.
+--
+-- Part names match Damage.zoneForPartName (Head / legs / torso) so zone
+-- multipliers and falloff can be felt in playtest.
+
+local Workspace = game:GetService("Workspace")
+
+-- Playtest feedback round 1: at 100 HP dummies died in ~half a second of
+-- fire and were then absent for 3 s, which read as "spawn and disappear too
+-- fast". More HP for a readable time-to-kill, quicker respawn so the arena
+-- never feels empty, and a health bar so damage is visible.
+local DUMMY_HEALTH = 300
+local RESPAWN_SECONDS = 1.5
+
+-- Base positions on the floor (y = 0 is the floor top). Chosen clear of
+-- Cover_Center (x=0, z=-12..12), the crates (+-20, +-12) and the lane
+-- walls (x=+-40) — see Config/Arena.luau.
+local DUMMY_POSITIONS = {
+	Vector3.new(-30, 0, 0),
+	Vector3.new(30, 0, 0),
+	Vector3.new(0, 0, 26),
+}
+
+local BODY_COLOR = Color3.fromRGB(205, 208, 214)
+local HEAD_COLOR = Color3.fromRGB(235, 190, 120)
+
+local function spawnDummy(index: number, base: Vector3, parent: Instance): Model
+	local model = Instance.new("Model")
+	model.Name = "TestDummy_" .. index
+	model:SetAttribute("TestDummy", true)
+
+	local function addPart(
+		name: string,
+		size: Vector3,
+		position: Vector3,
+		color: Color3,
+		transparent: boolean
+	): BasePart
+		local part = Instance.new("Part")
+		part.Name = name
+		part.Size = size
+		part.Position = position
+		part.Anchored = true
+		part.CanCollide = not transparent
+		part.Material = Enum.Material.SmoothPlastic
+		part.Color = color
+		if transparent then
+			part.Transparency = 1
+		end
+		part.Parent = model
+		return part
+	end
+
+	-- Humanoid root: invisible, non-colliding, inside the torso so shots
+	-- always resolve against the visible zone parts first.
+	local root = addPart("HumanoidRootPart", Vector3.new(1, 1, 1), base + Vector3.new(0, 3, 0), BODY_COLOR, true)
+	-- Zone-mapped hitboxes.
+	addPart("Head", Vector3.new(1.2, 1.2, 1.2), base + Vector3.new(0, 4.7, 0), HEAD_COLOR, false)
+	addPart("UpperTorso", Vector3.new(2, 2, 1), base + Vector3.new(0, 3, 0), BODY_COLOR, false)
+	addPart("LeftLeg", Vector3.new(0.8, 2, 0.8), base + Vector3.new(-0.5, 1, 0), BODY_COLOR, false)
+	addPart("RightLeg", Vector3.new(0.8, 2, 0.8), base + Vector3.new(0.5, 1, 0), BODY_COLOR, false)
+
+	local humanoid = Instance.new("Humanoid")
+	humanoid.MaxHealth = DUMMY_HEALTH
+	humanoid.Health = DUMMY_HEALTH
+	humanoid.Parent = root
+
+	-- Floating health bar (green -> red) above the head.
+	local barLow = Color3.fromRGB(220, 60, 60)
+	local barHigh = Color3.fromRGB(70, 220, 110)
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "HealthBar"
+	billboard.Size = UDim2.new(4, 0, 0.55, 0)
+	billboard.StudsOffset = Vector3.new(0, 3.4, 0)
+	billboard.Adornee = root
+	billboard.MaxDistance = 250
+	billboard.Parent = root
+
+	local background = Instance.new("Frame")
+	background.Name = "Background"
+	background.Size = UDim2.fromScale(1, 1)
+	background.BackgroundColor3 = Color3.fromRGB(20, 24, 30)
+	background.BackgroundTransparency = 0.2
+	background.BorderSizePixel = 0
+	background.Parent = billboard
+
+	local bar = Instance.new("Frame")
+	bar.Name = "Bar"
+	bar.Size = UDim2.fromScale(1, 1)
+	bar.BorderSizePixel = 0
+	bar.BackgroundColor3 = barHigh
+	bar.Parent = background
+
+	local function updateBar()
+		local f = math.clamp(humanoid.Health / humanoid.MaxHealth, 0, 1)
+		bar.Size = UDim2.fromScale(f, 1)
+		bar.BackgroundColor3 = barLow:Lerp(barHigh, f)
+	end
+	humanoid.HealthChanged:Connect(updateBar)
+	updateBar()
+
+	humanoid.Died:Connect(function()
+		task.wait(RESPAWN_SECONDS)
+		if model.Parent then
+			humanoid.Health = humanoid.MaxHealth
+		end
+	end)
+
+	model.Parent = parent
+	return model
+end
+
+local folder = Instance.new("Folder")
+folder.Name = "TestDummies"
+folder.Parent = Workspace
+
+for i, base in ipairs(DUMMY_POSITIONS) do
+	spawnDummy(i, base, folder)
+end
+]]></string>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="StarterPlayer" referent="20">
+    <Properties>
+      <string name="Name">StarterPlayer</string>
+    </Properties>
+    <Item class="StarterPlayerScripts" referent="21">
+      <Properties>
+        <string name="Name">StarterPlayerScripts</string>
+      </Properties>
+      <Item class="Folder" referent="22">
+        <Properties>
+          <string name="Name">Controller</string>
+        </Properties>
+        <Item class="ModuleScript" referent="23">
+          <Properties>
+            <string name="Name">CameraController</string>
+            <string name="Source"><![CDATA[--!strict
+-- Phase 1 camera: forces a first-person view. The default third-person
+-- camera put the character between the player and the viewmodel (playtest
+-- feedback: "my character appears in front of the weapon"), which made the
+-- weapon read as detached from the player. This pins the camera to the
+-- character and hides the player's own body so the viewmodel reads as the
+-- held weapon.
+--
+-- Safety: the server raycast excludes the shooter's whole character, so
+-- hiding parts and the camera-inside-body setup cannot cause self-hits.
+-- To review movement from outside again, drop this module from Main.client
+-- (movement and combat are view-agnostic).
+
+local Players = game:GetService("Players")
+
+local CameraController = {}
+
+local player = Players.LocalPlayer
+
+local function hideCharacter(character: Model)
+	for _, item in ipairs(character:GetDescendants()) do
+		if item:IsA("BasePart") then
+			item.Transparency = 1
+		end
+	end
+end
+
+function CameraController.start()
+	player.CharacterAdded:Connect(function(character: Model)
+		hideCharacter(character)
+	end)
+	if player.Character then
+		hideCharacter(player.Character)
+	end
+
+	-- Zoom 0 pins the camera to the character (first-person). Min/max are
+	-- both 0 so the mouse wheel cannot zoom back out.
+	player.CameraMinZoomDistance = 0
+	player.CameraMaxZoomDistance = 0
+end
+
+return CameraController
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="24">
+          <Properties>
+            <string name="Name">MovementController</string>
+            <string name="Source"><![CDATA[--!strict
+-- Phase 1 movement controller: walk/sprint/slide/slide-hop on top of Humanoid.
+-- Pure timing logic lives in repeatable/Config/Movement (headless-tested);
+-- this module applies it to the Roblox character.
+-- Input: keyboard/mouse for now; touch/gamepad are TODO (Phase 2 polish).
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Movement = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("Movement"))
+
+local MovementController = {}
+
+local player = Players.LocalPlayer
+
+local input = {
+	sprintHeld = false,
+	slideQueued = false,
+}
+
+local state: string = "Walk"
+local slideStartedAt: number = -1
+local slideCooldownUntil: number = 0
+
+local function getHumanoid(): Humanoid?
+	local character = player.Character
+	if not character then
+		return nil
+	end
+	return character:FindFirstChildOfClass("Humanoid")
+end
+
+local function resetState()
+	state = "Walk"
+	slideStartedAt = -1
+	slideCooldownUntil = 0
+	input.sprintHeld = false
+	input.slideQueued = false
+end
+
+local function startSlide(humanoid: Humanoid)
+	state = "Slide"
+	slideStartedAt = os.clock()
+	humanoid.WalkSpeed = Movement.SlideSpeed
+end
+
+local function finishSlide(humanoid: Humanoid)
+	slideCooldownUntil = os.clock() + Movement.SlideCooldown
+	slideStartedAt = -1
+	if state == "Slide" then
+		state = "Walk"
+		humanoid.WalkSpeed = Movement.WalkSpeed
+	end
+end
+
+-- Slide-hop: jumping inside the window right after starting a slide keeps the
+-- slide speed and adds a forward boost. The native control script still
+-- performs the jump itself; we only add momentum on top.
+local function trySlideHop()
+	if state ~= "Slide" then
+		return
+	end
+	local character = player.Character
+	local humanoid = getHumanoid()
+	local camera = workspace.CurrentCamera
+	if not character or not humanoid or not camera then
+		return
+	end
+	if not Movement.isSlideHop(os.clock() - slideStartedAt) then
+		return
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not root or not root:IsA("BasePart") then
+		return
+	end
+	local rootPart = root :: BasePart
+	local velocity = rootPart.AssemblyLinearVelocity
+	local look = camera.CFrame.lookVector
+	local targetSpeed = Movement.SlideSpeed * 1.3
+	local boost = Vector3.new(look.X * targetSpeed - velocity.X, 18, look.Z * targetSpeed - velocity.Z)
+
+	local existing = rootPart:FindFirstChild("SlideHopImpulse")
+	local linearVelocity: LinearVelocity
+	if existing and existing:IsA("LinearVelocity") then
+		linearVelocity = existing :: LinearVelocity
+	else
+		linearVelocity = Instance.new("LinearVelocity")
+		linearVelocity.Name = "SlideHopImpulse"
+		linearVelocity.MaxForce = 0 -- impulse-only: no continuous force
+		linearVelocity.VectorVelocity = Vector3.zero
+		linearVelocity.Parent = rootPart
+	end
+	linearVelocity:ApplyImpulse(boost)
+
+	state = "Air"
+	slideStartedAt = -1
+	slideCooldownUntil = os.clock() + Movement.SlideCooldown
+end
+
+function MovementController.start()
+	UserInputService.InputBegan:Connect(function(inputObject: InputObject, gameProcessed: boolean)
+		if gameProcessed then
+			return
+		end
+		local code = inputObject.KeyCode
+		if code == Enum.KeyCode.LeftShift or code == Enum.KeyCode.RightShift then
+			input.sprintHeld = true
+		elseif code == Enum.KeyCode.C or code == Enum.KeyCode.LeftControl then
+			input.slideQueued = true
+		elseif code == Enum.KeyCode.Space then
+			trySlideHop()
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(inputObject: InputObject, _gameProcessed: boolean)
+		if inputObject.KeyCode == Enum.KeyCode.LeftShift or inputObject.KeyCode == Enum.KeyCode.RightShift then
+			input.sprintHeld = false
+		end
+	end)
+
+	player.CharacterAdded:Connect(function(_character: Model)
+		resetState()
+	end)
+
+	RunService.Heartbeat:Connect(function(_dt: number)
+		local humanoid = getHumanoid()
+		if not humanoid then
+			return
+		end
+		local now = os.clock()
+
+		if state == "Slide" then
+			if now - slideStartedAt >= Movement.SlideDuration then
+				finishSlide(humanoid)
+			end
+			return
+		end
+
+		if input.slideQueued then
+			input.slideQueued = false
+			if humanoid.FloorMaterial ~= Enum.Material.Air and now >= slideCooldownUntil then
+				startSlide(humanoid)
+				return
+			end
+		end
+
+		-- Walk/sprint speed selection (sprint only while actually moving).
+		local moving = humanoid.MoveDirection.Magnitude > 0.1
+		if input.sprintHeld and moving then
+			state = "Sprint"
+			humanoid.WalkSpeed = Movement.SprintSpeed
+		else
+			state = "Walk"
+			humanoid.WalkSpeed = Movement.WalkSpeed
+		end
+	end)
+end
+
+return MovementController
+]]></string>
+          </Properties>
+        </Item>
+      </Item>
+      <Item class="LocalScript" referent="25">
+        <Properties>
+          <string name="Name">Main</string>
+          <string name="Source"><![CDATA[--!strict
+-- Client entry point (LocalScript): starts the camera, movement, and weapon
+-- systems. Repeatable modules are required through ReplicatedStorage (Rojo
+-- maps src/client -> StarterPlayerScripts, so relative requires cannot
+-- cross the source-tree boundary).
+
+local scripts = script.Parent
+
+local MovementController = require(scripts:WaitForChild("Controller"):WaitForChild("MovementController"))
+local CameraController = require(scripts:WaitForChild("Controller"):WaitForChild("CameraController"))
+local WeaponClient = require(scripts:WaitForChild("Weapons"):WaitForChild("WeaponClient"))
+
+CameraController.start()
+MovementController.start()
+WeaponClient.start()
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="Folder" referent="26">
+        <Properties>
+          <string name="Name">Weapons</string>
+        </Properties>
+        <Item class="ModuleScript" referent="27">
+          <Properties>
+            <string name="Name">WeaponClient</string>
+            <string name="Source"><![CDATA[--!strict
+-- Phase 1 client weapon layer: fire input, fire-rate gating, viewmodel
+-- placeholder (recoil kick), tracers, hitmarker, and a minimal ammo readout.
+-- The server is authoritative: every shot is a ShotReport; the server decides
+-- hits and replies with HitConfirmed. Client-side gating is cosmetic only.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Debris = game:GetService("Debris")
+
+local Contract = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Contract"))
+local Weapons = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("Weapons"))
+
+local WeaponClient = {}
+
+local player = Players.LocalPlayer
+
+-- Prototype loadout: one primary until the loadout UI lands (Phase 2).
+local currentWeapon = Weapons.ByID["ar_karma"]
+
+-- Firing state (client-side prediction; the server validates everything).
+local firing = false
+local nextShotAt = 0
+local ammoLeft = currentWeapon.magSize
+
+-- Recoil state (viewmodel kick + a small camera bump via Humanoid.CameraOffset).
+local recoilPitch = 0
+
+-- Sounds: TODO source real SFX (Creator Store / uploaded assets) in Phase 2.
+-- The wiring lives here; empty sound ids keep everything silent for now.
+
+local shotReportRemote: RemoteEvent
+local hitConfirmedRemote: RemoteEvent
+
+local hudGui: ScreenGui?
+local ammoLabel: TextLabel?
+local hitmarkerLabel: TextLabel?
+
+local function ensureRemotes()
+	local remotes = ReplicatedStorage:WaitForChild("Remotes")
+	shotReportRemote = remotes:WaitForChild(Contract.RemoteEvents.ShotReport) :: RemoteEvent
+	hitConfirmedRemote = remotes:WaitForChild(Contract.RemoteEvents.HitConfirmed) :: RemoteEvent
+end
+
+local function getMuzzlePosition(): Vector3
+	-- Placeholder muzzle: slightly right/below/forward of the camera.
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return Vector3.zero
+	end
+	-- .Position: CFrame * CFrame yields a CFrame, but callers need a Vector3.
+	return (camera.CFrame * CFrame.new(0.5, -0.4, -2)).Position
+end
+
+local function spawnTracer(from: Vector3, to: Vector3)
+	local distance = (to - from).Magnitude
+	if distance <= 0 then
+		return
+	end
+	local tracer = Instance.new("Part")
+	tracer.Anchored = true
+	tracer.CanCollide = false
+	tracer.CanQuery = false
+	tracer.CanTouch = false
+	tracer.Material = Enum.Material.Neon
+	tracer.Color = Color3.fromRGB(255, 220, 120)
+	tracer.Size = Vector3.new(0.08, 0.08, distance)
+	tracer.CFrame = CFrame.lookAt((from + to) / 2, to)
+	tracer.Parent = workspace
+	Debris:AddItem(tracer, 0.08)
+end
+
+local function spawnMuzzleFlash()
+	local flash = Instance.new("Part")
+	flash.Anchored = true
+	flash.CanCollide = false
+	flash.CanQuery = false
+	flash.CanTouch = false
+	flash.Material = Enum.Material.Neon
+	flash.Color = Color3.fromRGB(255, 240, 180)
+	flash.Size = Vector3.new(0.35, 0.35, 0.35)
+	flash.CFrame = CFrame.new(getMuzzlePosition())
+	flash.Parent = workspace
+	Debris:AddItem(flash, 0.05)
+end
+
+local function kickRecoil()
+	-- Viewmodel-style recoil: pitch up per shot, recover over time.
+	recoilPitch += 0.9 -- degrees
+end
+
+local function updateRecoil(dt: number)
+	if recoilPitch > 0 then
+		recoilPitch = math.max(0, recoilPitch - 14 * dt)
+	end
+	-- Small camera bump while recoiling (safe: Humanoid.CameraOffset, not a
+	-- CFrame overwrite that would fight the camera script).
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.CameraOffset = Vector3.new(0, recoilPitch * 0.004, 0)
+	end
+end
+
+local BUILD_TAG = "BUILD v4 - 2026-12-28"
+
+local function ensureHud()
+	if hudGui then
+		return
+	end
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "Phase1Hud"
+	gui.ResetOnSpawn = false
+
+	local hitmarker = Instance.new("TextLabel")
+	hitmarker.Name = "Hitmarker"
+	hitmarker.Size = UDim2.new(0, 48, 0, 48)
+	hitmarker.Position = UDim2.new(0.5, -24, 0.5, -24)
+	hitmarker.BackgroundTransparency = 1
+	hitmarker.TextColor3 = Color3.new(1, 1, 1)
+	hitmarker.TextTransparency = 1
+	hitmarker.TextScaled = true
+	hitmarker.Text = "+"
+	hitmarker.Font = Enum.Font.GothamBold
+	hitmarker.Parent = gui
+
+	local ammo = Instance.new("TextLabel")
+	ammo.Name = "Ammo"
+	ammo.Size = UDim2.new(0, 160, 0, 40)
+	ammo.Position = UDim2.new(1, -180, 1, -60)
+	ammo.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
+	ammo.BackgroundTransparency = 0.5
+	ammo.TextColor3 = Color3.new(1, 1, 1)
+	ammo.TextScaled = true
+	ammo.Text = ("%d / %d"):format(ammoLeft, currentWeapon.magSize)
+	ammo.Font = Enum.Font.GothamBold
+	ammo.Parent = gui
+
+	-- Build tag: always-visible corner label so playtests can confirm which
+	-- build is running without hunting for the world sign.
+	local buildTag = Instance.new("TextLabel")
+	buildTag.Name = "BuildTag"
+	buildTag.Size = UDim2.new(0, 250, 0, 22)
+	buildTag.Position = UDim2.new(0, 10, 0, 8)
+	buildTag.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
+	buildTag.BackgroundTransparency = 0.5
+	buildTag.TextColor3 = Color3.fromRGB(120, 220, 255)
+	buildTag.TextScaled = true
+	buildTag.Text = BUILD_TAG
+	buildTag.Font = Enum.Font.GothamBold
+	buildTag.Parent = gui
+
+	gui.Parent = player:WaitForChild("PlayerGui")
+	hudGui = gui
+	hitmarkerLabel = hitmarker
+	ammoLabel = ammo
+end
+
+local function refreshAmmoLabel()
+	if ammoLabel and ammoLabel.Parent then
+		ammoLabel.Text = ("%d / %d"):format(ammoLeft, currentWeapon.magSize)
+	end
+end
+
+local function flashHitmarker(isKill: boolean)
+	if not hitmarkerLabel or not hitmarkerLabel.Parent then
+		return
+	end
+	hitmarkerLabel.TextColor3 = if isKill then Color3.fromRGB(255, 80, 80) else Color3.new(1, 1, 1)
+	hitmarkerLabel.TextTransparency = 0
+	task.delay(0.12, function()
+		if hitmarkerLabel and hitmarkerLabel.Parent then
+			hitmarkerLabel.TextTransparency = 1
+		end
+	end)
+end
+
+local function tryFire()
+	local now = os.clock()
+	if now < nextShotAt then
+		return
+	end
+	if ammoLeft <= 0 then
+		-- The server auto-reloads on empty and tells us via HitConfirmed;
+		-- just ignore trigger pulls until then.
+		return
+	end
+	nextShotAt = now + 60 / currentWeapon.fireRateRpm
+	ammoLeft -= 1
+
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local originVec = camera.CFrame.Position
+	local directionVec = camera.CFrame.lookVector
+	shotReportRemote:FireServer({
+		weaponId = currentWeapon.id,
+		clientTime = now,
+		origin = { x = originVec.X, y = originVec.Y, z = originVec.Z },
+		direction = { x = directionVec.X, y = directionVec.Y, z = directionVec.Z },
+	})
+
+	spawnMuzzleFlash()
+	kickRecoil()
+	refreshAmmoLabel()
+end
+
+function WeaponClient.start()
+	ensureRemotes()
+	ensureHud()
+
+	hitConfirmedRemote.OnClientEvent:Connect(function(payload: any)
+		local p = payload :: { [string]: any }
+		if p.shooterId ~= player.UserId then
+			return -- Phase 1: only react to our own shots
+		end
+		if type(p.ammoLeft) == "number" then
+			ammoLeft = p.ammoLeft
+			refreshAmmoLabel()
+		end
+		-- Hitmarker first: a visual failure below must never swallow it.
+		if p.hit then
+			flashHitmarker(p.kill == true)
+		end
+		if type(p.endpoint) == "table" then
+			local endpoint = p.endpoint :: { x: number, y: number, z: number }
+			spawnTracer(getMuzzlePosition(), Vector3.new(endpoint.x, endpoint.y, endpoint.z))
+		end
+	end)
+
+	UserInputService.InputBegan:Connect(function(inputObject: InputObject, gameProcessed: boolean)
+		if gameProcessed then
+			return
+		end
+		if inputObject.UserInputType == Enum.UserInputType.MouseButton1 then
+			firing = true
+			tryFire()
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(inputObject: InputObject, _gameProcessed: boolean)
+		if inputObject.UserInputType == Enum.UserInputType.MouseButton1 then
+			firing = false
+		end
+	end)
+
+	-- Viewmodel placeholder: a simple box in front of the camera with a kick
+	-- offset. TODO: replace with a real viewmodel rig in Phase 2.
+	local viewmodel = Instance.new("Part")
+	viewmodel.Name = "ViewmodelPlaceholder"
+	viewmodel.Anchored = true
+	viewmodel.CanCollide = false
+	viewmodel.CanQuery = false
+	viewmodel.CanTouch = false
+	viewmodel.Color = Color3.fromRGB(40, 44, 52)
+	viewmodel.Material = Enum.Material.SmoothPlastic
+	viewmodel.Size = Vector3.new(0.25, 0.25, 1.4)
+	viewmodel.Parent = workspace
+
+	RunService.RenderStepped:Connect(function(dt: number)
+		updateRecoil(dt)
+		local camera = workspace.CurrentCamera
+		if camera then
+			viewmodel.CFrame = camera.CFrame
+				* CFrame.new(0.55, -0.45, -1.1)
+				* CFrame.Angles(math.rad(recoilPitch * 0.5), 0, 0)
+				* CFrame.new(0, 0, recoilPitch * 0.01)
+		end
+		if firing then
+			tryFire()
+		end
+	end)
+end
+
+return WeaponClient
+]]></string>
+          </Properties>
+        </Item>
+      </Item>
+    </Item>
+  </Item>
+</roblox>

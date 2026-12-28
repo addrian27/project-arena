@@ -67,7 +67,11 @@ local function spawnDummy(index: number, base: Vector3, parent: Instance): Model
 	local humanoid = Instance.new("Humanoid")
 	humanoid.MaxHealth = DUMMY_HEALTH
 	humanoid.Health = DUMMY_HEALTH
-	humanoid.Parent = root
+	-- Humanoid must be a direct child of the model (standard rig layout):
+	-- CombatService finds it via FindFirstChildOfClass on the hit part's
+	-- model ancestor. Parenting it under HumanoidRootPart made every hit
+	-- resolve to nil and left dummies silently immortal (playtest round 5).
+	humanoid.Parent = model
 
 	-- Floating health bar (green -> red) above the head.
 	local barLow = Color3.fromRGB(220, 60, 60)
