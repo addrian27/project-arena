@@ -7,7 +7,7 @@ Executable companion to [`GAME_PLAN.md`](./GAME_PLAN.md). Every step is tagged:
 
 Each step lists **Output** (what exists after) and **Verify** (how we know it's done). Steps run top-to-bottom; a phase is complete when all its steps are.
 
-> **Status (2026-12-28):** Phase 0 complete. Phase 1 code (steps 8–11) **complete** — movement, hitscan, server combat, greybox arena; 44/44 tests green; CI green on GitHub ([addrian27/project-arena](https://github.com/addrian27/project-arena)). Waiting on your steps 6–7 (Roblox Studio + group/universe/place IDs) for the step 12 feel test. See the Execution log at the bottom.
+> **Status (2026-12-28):** Phase 0 complete. Phase 1 code (steps 8–11) **complete** — movement, hitscan, server combat, greybox arena, plus test dummies for the feel test; 44/44 tests green; CI green on GitHub ([addrian27/project-arena](https://github.com/addrian27/project-arena)). Studio installed + logged in (step 6 ✅). **Step 12 feel test is ready:** open `dev\build.rbxlx` in Studio and press Play. Step 7 (group/universe) is not needed until Phase 3. See the Execution log at the bottom.
 
 ---
 
@@ -49,7 +49,7 @@ Each step lists **Output** (what exists after) and **Verify** (how we know it's 
    - Verify ✅: `lune run tests/run.luau` → **30 passed, 0 failed**.
 5. ✅ **[AGENT] Create GitHub Actions CI** (`.github/workflows/ci.yml`): pinned tool downloads (Linux assets) → StyLua `--check` → `luau-analyze` → lune tests → `rojo build` → artifact upload.
    - Output ✅: CI ran and is **green** on `main` (run for commit `43aee65`, all steps pass). The repo was created at `https://github.com/addrian27/project-arena` using the credentials you provided — see the credential + visibility note in the Execution log. Two CI failures were diagnosed and fixed along the way (asset naming, API rate limits) — logged below.
-6. ⬜ **[YOU] Install Roblox Studio** (roblox.com/download) and log in. *(One-time; needed from Phase 1 for playtesting and map work.)*
+6. ✅ **[YOU] Install Roblox Studio** (roblox.com/download) and log in. *(Done 2026-12-28.)*
 7. ⬜ **[YOU] Create the Roblox group + universe** (GAME_PLAN §10 items 1–2): group owns the experience; places `Hub`, `Match`. Note the place IDs.
    - Output: universe URL + place IDs recorded in `dev/places.json` (I'll wire them into the Rojo project).
 
@@ -65,7 +65,7 @@ Each step lists **Output** (what exists after) and **Verify** (how we know it's 
 11. ✅ **[AGENT] Greybox arena**: built at **runtime** from pure data (`src/repeatable/Config/Arena.luau`, validated + unit-tested) by `src/server/ArenaSetup.server.luau` — floor, 4 walls, center cover, crates, 2 lane walls, 4 spawns. Chosen over a checked-in `.rbxlx` so layout tweaks are data edits that tests re-validate, with no Studio round-trip; lighting/terrain refinement can still happen in Studio later.
     - Output ✅: `rojo build` succeeds; the map assembles on server start. Verify pending: open in Studio, playtest (needs your step 6).
 12. ⬜ **[YOU + AGENT] Feel test**: you play the slice in Studio (me + you, or solo test); I iterate movement/weapon numbers based on your feedback.
-    - Verify: shooting feels responsive; a full 1v1 against a dummy/bot is fun. **This is the go/no-go gate from GAME_PLAN §12.** Blocked on your steps 6–7.
+    - Verify: shooting feels responsive; a full 1v1 against a dummy/bot is fun. **This is the go/no-go gate from GAME_PLAN §12.** Ready now: Studio is installed, and three test dummies (100 HP, 3 s respawn) spawn mid-arena for shooting practice — real 1v1 bots arrive with Phase 2.
 
 **Phase gate:** one gun, one map, fun 1v1. No content beyond this until it feels good.
 
@@ -141,7 +141,7 @@ Each step lists **Output** (what exists after) and **Verify** (how we know it's 
 
 | Dependency | Owner | Needed before |
 |---|---|---|
-| Roblox Studio installed + login | YOU | Step 12 (first playtest / feel test) |
+| ~~Roblox Studio installed + login~~ | ✅ done (2026-12-28) | — |
 | Group + universe + place IDs | YOU | Steps 19–20 (teleport wiring) |
 | Pass/product IDs from Creator Hub | YOU | Step 23 |
 | Open Cloud API key (CI secret) | YOU | Step 31 |
@@ -215,3 +215,10 @@ Each step lists **Output** (what exists after) and **Verify** (how we know it's 
 **Known gaps (tracked, not blocking):** no SFX/muzzle-flash/real viewmodel assets yet (Phase 2); touch/gamepad input TODO; `luau-analyze` scope excludes `src/client` + `src/server` because Roblox API types aren't available locally (follow-up: luau-lsp `globalTypes`); repo visibility = public (your call).
 
 **Next:** your steps 6–7 (Studio install/login; group + universe + place IDs → `dev/places.json`), then the step 12 feel test. After that: Phase 2 (match loop, persistence, HUD).
+
+### 2026-12-28 — Step 6 done (Studio installed); feel-test dummies added
+
+- **Step 6 complete:** Roblox Studio installed and logged in.
+- **Feel-test targets:** `CombatService` previously damaged *player* characters only, so nothing in the arena could be shot. Extended it to also damage rigs tagged with a `TestDummy` attribute (same zone/falloff damage path; no `victimId` — dummies aren't players), and added `src/server/TestDummies.server.luau`: three anchored 100 HP dummy rigs (Head/UpperTorso/legs named for the zone system, 3 s respawn) at (-30, 0, 0), (30, 0, 0), (0, 0, 26) — all clear of cover, crates, and lane walls.
+- **Playtest instructions (step 12):** open `dev\build.rbxlx` in Studio (File → Open from File), press Play. Controls: WASD move · Shift sprint · C/Ctrl slide · Space during slide = slide-hop · LMB fire (hold for auto). Watch: hitmarker (white = hit, red = kill), ammo HUD bottom-right, auto-reload on empty. Report what feels off — movement and weapon numbers are data-only tweaks (`Config/Movement.luau`, `Config/Weapons.luau`).
+- Verified: stylua clean, `rojo build` succeeds with `TestDummies` present in the rbxlx. Step 7 (group/universe/place IDs) remains optional until Phase 3 (steps 19–20).
