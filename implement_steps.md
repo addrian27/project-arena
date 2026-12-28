@@ -25,7 +25,7 @@ Each step lists **Output** (what exists after) and **Verify** (how we know it's 
 | Source code | `D:\temp\strata_projects\roblox_game\src\` |
 | Tests | `D:\temp\strata_projects\roblox_game\tests\` |
 | CI workflow | `D:\temp\strata_projects\roblox_game\.github\workflows\ci.yml` |
-| Build output | `D:\temp\strata_projects\roblox_game\dev\build.rbxlx` |
+| Build output | `D:\temp\strata_projects\roblox_game\dev\project-arena.rbxlx` |
 
 **Installed versions:** Rojo 7.8.1 · StyLua 2.7.0 · Lune 0.11.2 · Luau 0.751 (`luau` + `luau-analyze`) · rokit 1.2.0 (manifest only).
 
@@ -42,7 +42,7 @@ Each step lists **Output** (what exists after) and **Verify** (how we know it's 
 1. ✅ **[AGENT] Install the Luau toolchain.** Downloaded `rokit.exe` into `<root>\bin` (v1.2.0). Because of rokit's trust gate (see deviations above), the tool binaries were fetched directly as pinned release assets into `.rokit\bin`: **rojo 7.8.1, stylua 2.7.0, lune 0.11.2, luau 0.751** (includes `luau-analyze`). Selkie replaced by luau-analyze. **Everything is inside the `roblox_game` folder** — no system-wide installs, no PATH changes.
    - Verify ✅: `rojo --version` → 7.8.1; `stylua --version` → 2.7.0; `lune --version` → 0.11.2; `luau-analyze` runs clean on `src`.
 2. ✅ **[AGENT] Initialize the repo** per GAME_PLAN §6.3: `git init` (branch `main`), `.gitignore`, `rokit.toml` (BOM-free, pinned), `default.project.json` (Rojo mapping: `src/repeatable`→ReplicatedStorage, `src/client`→StarterPlayerScripts, `src/server`→ServerScriptService, `tests/`, `dev/`), `dev/places.json` placeholders.
-   - Verify ✅: `rojo build default.project.json -o dev/build.rbxlx` succeeds (15 KB rbxlx, 7 ModuleScripts, 0 plain Scripts — plain `.luau` files map to ModuleScript as intended).
+   - Verify ✅: `rojo build default.project.json -o dev/project-arena.rbxlx` succeeds (15 KB rbxlx, 7 ModuleScripts, 0 plain Scripts — plain `.luau` files map to ModuleScript as intended).
 3. ✅ **[AGENT] Write shared foundation modules** in `src/repeatable/` (all `.luau`, all pure — no Roblox APIs): `Config/Weapons.luau` (10 weapons as data rows + `validate`/`validateAll`), `Config/Modes.luau` (Duel, Team Duel, FFA rules), `Config/Ranks.luau` (7 tiers + MMR lookup), `Net/Contract.luau` (remote names + shot-report payload validators), `Util/Elo.luau`, `Util/RateLimiter.luau` (token bucket, injected clock), `Util/Grants.luau` (idempotent grant keys).
    - Verify ✅: `luau-analyze src` exits 0; `stylua --check src tests` exits 0.
 4. ✅ **[AGENT] Set up headless tests**: 30 specs across 7 files (`tests/EloSpec`, `RateLimiterSpec`, `GrantsSpec`, `WeaponsSpec`, `RanksSpec`, `ModesSpec`, `ContractSpec`) using a minimal TestEZ-style harness (`tests/harness.luau`), run via `lune run tests/run.luau`. Note: lune 0.11 removed the `@lune/*` stdlib aliases, so the runner uses none of them (failure exits non-zero via a raised error — verified).
@@ -176,7 +176,7 @@ Each step lists **Output** (what exists after) and **Verify** (how we know it's 
 - `stylua --check src tests` → exit 0
 - `luau-analyze` on all `src/**/*.luau` → exit 0
 - `lune run tests/run.luau` → **30 passed, 0 failed**
-- `rojo build default.project.json -o dev/build.rbxlx` → success; rbxlx contains 7 ModuleScripts, 0 plain Scripts
+- `rojo build default.project.json -o dev/project-arena.rbxlx` → success; rbxlx contains 7 ModuleScripts, 0 plain Scripts
 - git: repo initialized on `main`, initial commit `07fd7de` (26 files, 1644 insertions)
 
 **Not done / next:**
@@ -210,7 +210,7 @@ Each step lists **Output** (what exists after) and **Verify** (how we know it's 
 - `luau-analyze`'s first real run (CI run #1 had died before reaching it) flagged two pre-existing strict-mode issues in Phase 0 test files: spec modules with no `return` value (require sites errored) and `pairs()` over closed table types. Fixed: `return {}` appended to all specs; `ContractSpec` casts the remote-name records to open tables.
 - Design decisions locked in: server-authoritative hitscan (clients only report intents); **auto-reload is server-side** so `Net/Contract` stays frozen (no new remote); the client fire-rate gate is cosmetic; Phase 1 trusts the client-reported shot direction — aim-snap/velocity-sanity analysis is scheduled in Phase 4 anti-cheat hardening (step 30).
 
-**Local verification (this machine, all exit 0):** `stylua src tests` + `--check` · `luau-analyze` on `src/repeatable` + `tests` · `lune run tests/run.luau` → 44/44 · `rojo build default.project.json -o dev/build.rbxlx`.
+**Local verification (this machine, all exit 0):** `stylua src tests` + `--check` · `luau-analyze` on `src/repeatable` + `tests` · `lune run tests/run.luau` → 44/44 · `rojo build default.project.json -o dev/project-arena.rbxlx`.
 
 **Known gaps (tracked, not blocking):** no SFX/muzzle-flash/real viewmodel assets yet (Phase 2); touch/gamepad input TODO; `luau-analyze` scope excludes `src/client` + `src/server` because Roblox API types aren't available locally (follow-up: luau-lsp `globalTypes`); repo visibility = public (your call).
 
@@ -220,7 +220,7 @@ Each step lists **Output** (what exists after) and **Verify** (how we know it's 
 
 - **Step 6 complete:** Roblox Studio installed and logged in.
 - **Feel-test targets:** `CombatService` previously damaged *player* characters only, so nothing in the arena could be shot. Extended it to also damage rigs tagged with a `TestDummy` attribute (same zone/falloff damage path; no `victimId` — dummies aren't players), and added `src/server/TestDummies.server.luau`: three anchored 100 HP dummy rigs (Head/UpperTorso/legs named for the zone system, 3 s respawn) at (-30, 0, 0), (30, 0, 0), (0, 0, 26) — all clear of cover, crates, and lane walls.
-- **Playtest instructions (step 12):** open `dev\build.rbxlx` in Studio (File → Open from File), press Play. Controls: WASD move · Shift sprint · C/Ctrl slide · Space during slide = slide-hop · LMB fire (hold for auto). Watch: hitmarker (white = hit, red = kill), ammo HUD bottom-right, auto-reload on empty. Report what feels off — movement and weapon numbers are data-only tweaks (`Config/Movement.luau`, `Config/Weapons.luau`).
+- **Playtest instructions (step 12):** open `dev\project-arena.rbxlx` in Studio (File → Open from File), press Play. Controls: WASD move · Shift sprint · C/Ctrl slide · Space during slide = slide-hop · LMB fire (hold for auto). Watch: hitmarker (white = hit, red = kill), ammo HUD bottom-right, auto-reload on empty. Report what feels off — movement and weapon numbers are data-only tweaks (`Config/Movement.luau`, `Config/Weapons.luau`).
 - Verified: stylua clean, `rojo build` succeeds with `TestDummies` present in the rbxlx. Step 7 (group/universe/place IDs) remains optional until Phase 3 (steps 19–20).
 
 ### 2026-12-28 — Playtest feedback round 1: ground reference + dummy readability
@@ -230,7 +230,7 @@ User playtested the feel test and reported: dummies "spawn and disappear too fas
 - **Floor grid:** thin non-colliding lines every `Arena.GridSpacing` (10) studs across the 120×80 floor, in `Arena.GridColor` — strong motion/scale reference while moving (`Config/Arena.luau` data + geometry in `ArenaSetup.server.luau`).
 - **Visible spawn pads:** translucent blue 8×8 pads on the floor under each spawn trigger, so spawn points are locatable at a glance.
 - **Dummies:** 100 → 300 HP (readable ~1.3 s time-to-kill on body shots), respawn 3 → 1.5 s so the arena never feels empty, and a floating health bar (green → red) above each head so damage is visible (`TestDummies.server.luau`).
-- Verified: stylua clean, `luau-analyze` clean, 44/44 tests pass, `dev\build.rbxlx` rebuilt — retest by reopening it in Studio.
+- Verified: stylua clean, `luau-analyze` clean, 44/44 tests pass, `dev\project-arena.rbxlx` rebuilt — retest by reopening it in Studio.
 
 ### 2026-12-28 — Playtest feedback round 2: first-person camera + build marker
 
@@ -287,7 +287,7 @@ Server/client wiring for the match loop (step 13), on top of the pure core from 
 - ContractSpec: +1 test (match remote names declared) → suite **62 tests**.
 - Verified: stylua clean, `luau-analyze` clean, 62/62 tests pass, rbxlx rebuilt — fragments KillBus/MatchService/MatchHud/MatchRemotes/MatchUpdate/KillFeed/BUILD v6 all present, BUILD v5 gone. (Note: `Select-String` fragment scans proved unreliable on this file; `Get-Content -Raw` + `.Contains` is the verified method.)
 
-Retest: close Studio completely → open `dev\build.rbxlx` → corner tag reads **BUILD v6** → ~5 s after joining, a 3-2-1 countdown starts → shoot a dummy: health bar drains, it dies, killfeed shows "You ▸ TestDummy_N [Karma]", score +2, 8:00 timer counts down.
+Retest: close Studio completely → open `dev\project-arena.rbxlx` → corner tag reads **BUILD v6** → ~5 s after joining, a 3-2-1 countdown starts → shoot a dummy: health bar drains, it dies, killfeed shows "You ▸ TestDummy_N [Karma]", score +2, 8:00 timer counts down.
 
 ### 2026-12-28 — Phase 2c: profile persistence + leaderstats (BUILD v7)
 
@@ -302,7 +302,7 @@ Persistence slice of Phase 2 (GAME_PLAN §5.1), same pure-module-first pattern.
 - Chain-caught issues (kept honest): harness typo `assertEqual` → `assertEquals` (luau-analyze caught it); a statement ending in an identifier followed by a line starting with `(` parses as a function call — `syncLeaderstats` restructured to hold widget references instead of `FindFirstChild`; and `type(x) == "table"` refines `any` to generic `table`, which is not assignable to shaped table types — fixed with `::` casts (same idiom as `Contract.luau`).
 - Verified: stylua clean, `luau-analyze` clean, **73/73** tests pass, rbxlx rebuilt (96,810 bytes) — fragments ProfileStore / PlayerProfiles_v1 / leaderstats / BindToClose / UpdateAsync / BUILD v7 present; BUILD v6/v5 gone.
 
-Retest: close Studio completely → open `dev\build.rbxlx` → corner tag reads **BUILD v7** → leaderstats panel shows Wins/Losses/Kills/Deaths/Rank → killing a dummy bumps Kills live, dying (dummy fire or fall) bumps Deaths. With Studio API-services access off you should see exactly one yellow `[ProfileStore] DataStore unavailable ...` warning — expected, not a bug; enable Game Settings → Security → "Enable Studio Access to API Services" to test real save/load across sessions.
+Retest: close Studio completely → open `dev\project-arena.rbxlx` → corner tag reads **BUILD v7** → leaderstats panel shows Wins/Losses/Kills/Deaths/Rank → killing a dummy bumps Kills live, dying (dummy fire or fall) bumps Deaths. With Studio API-services access off you should see exactly one yellow `[ProfileStore] DataStore unavailable ...` warning — expected, not a bug; enable Game Settings → Security → "Enable Studio Access to API Services" to test real save/load across sessions.
 
 ### 2026-12-28 — Phase 3a: match economy + results screen (BUILD v8)
 
@@ -317,7 +317,7 @@ First Phase 3 slice (GAME_PLAN §4 step 8, §8): finishing a match pays out idem
 - BUILD v7 → **v8** (arena sign + corner tag).
 - Verified: stylua clean, `luau-analyze` clean, **85/85** tests pass, rbxlx rebuilt (114,893 bytes) — fragments Rewards / applyMatch / firstWinOfDayKeys / MatchBus / buildMatchSummary / ResultsScreen / ResultsRemotes / Keys / BUILD v8 present; BUILD v7 gone.
 
-Retest: close Studio completely → open `dev\build.rbxlx` → corner tag reads **BUILD v8** → play a full FFA match (kill dummies to 250 pts, or let the 8:00 timer expire) → the results overlay appears with scoreboard + rewards line → the leaderstats panel now shows **Keys** alongside Wins → ~6 s later the next countdown starts and the overlay hides itself. With API-services access off, saves stay in-memory (one yellow warning) — Keys still update for the session, which is all this build tests.
+Retest: close Studio completely → open `dev\project-arena.rbxlx` → corner tag reads **BUILD v8** → play a full FFA match (kill dummies to 250 pts, or let the 8:00 timer expire) → the results overlay appears with scoreboard + rewards line → the leaderstats panel now shows **Keys** alongside Wins → ~6 s later the next countdown starts and the overlay hides itself. With API-services access off, saves stay in-memory (one yellow warning) — Keys still update for the session, which is all this build tests.
 
 ### Phase 3b — step 19 (queue core) — 2026-12-28
 
@@ -401,6 +401,11 @@ Known v1 semantics (documented, not bugs):
 
 Verified: stylua + `luau-analyze` clean, **112/112** tests, rbxlx rebuilt (**155,653 bytes**) with MatchStartBus / resolveSides / startRankedMatch / pendingRanked / mmrDelta / BUILD v10 fragments present. Roblox-API usage in `src/server` hand-reviewed (luau-analyze does not cover it).
 
-Retest: close Studio completely → open `dev\build.rbxlx` → corner sign reads **BUILD v10**. **Duel** is testable with two Studio clients: both queue Duel → match found → the match starts in place (countdown → live), every elimination ends a round and the match plays to 5 round wins; the results screen names the winner and the Elo delta lands on each profile server-side. **Team Duel** needs ten clients (two queues of five): same flow, rounds end on team wipes (5 cumulative deaths per side) and forfeits trigger when a rostered player leaves. Solo you still get the unchanged idle FFA loop.
+Retest: close Studio completely → open `dev\project-arena.rbxlx` → corner sign reads **BUILD v10**. **Duel** is testable with two Studio clients: both queue Duel → match found → the match starts in place (countdown → live), every elimination ends a round and the match plays to 5 round wins; the results screen names the winner and the Elo delta lands on each profile server-side. **Team Duel** needs ten clients (two queues of five): same flow, rounds end on team wipes (5 cumulative deaths per side) and forfeits trigger when a rostered player leaves. Solo you still get the unchanged idle FFA loop.
 
-Next in 3b: the teleport router + hub once place IDs exist (`dev/places.json` is still the one blocker) → party system (`QueueCore.partyFitsTeam` is waiting) → HUD polish (team side keys, MMR display) → elimination-style rounds without auto-respawn.
+Next in 3b: the teleport router + hub — **unblocked**: `dev/places.json` records the hub place (71176590881643) and the single-place pattern runs matches as reserved private servers of the hub place (`TeleportService:ReserveServer`), so no second place is needed → party system (`QueueCore.partyFitsTeam` is waiting) → HUD polish (team side keys, MMR display) → elimination-style rounds without auto-respawn.
+
+## Build hygiene: one output file (2026-12-28)
+
+- Standardized the build output name to `dev/project-arena.rbxlx` everywhere: CI (`.github/workflows/ci.yml` builds `dev/project-arena.rbxlx` and uploads artifact `project-arena-build`) and every doc/retest line above.
+- Deleted the stale duplicates: `dev/build.rbxlx` and `dev/build - Copy.rbxlx` (58 KB, superseded v6-era manual copy). `dev/project-arena.rbxlx` rebuilt fresh from the same source — the Studio workflow from here is exactly one file to open and one name to publish.

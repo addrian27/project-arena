@@ -57,10 +57,10 @@ jobs:
         run: .rokit/bin/lune run tests/run.luau
 
       - name: Build place file (Rojo)
-        run: .rokit/bin/rojo build default.project.json -o dev/build.rbxlx
+        run: .rokit/bin/rojo build default.project.json -o dev/project-arena.rbxlx
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: place-build
-          path: dev/build.rbxlx
+          name: project-arena-build
+          path: dev/project-arena.rbxlx
