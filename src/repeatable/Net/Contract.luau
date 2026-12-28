@@ -12,6 +12,8 @@ Contract.RemoteEvents = {
 	RoundEnd = "RoundEnd", -- server -> client: round result for HUD
 	MatchResults = "MatchResults", -- server -> client: final scoreboard
 	EmotePlayed = "EmotePlayed", -- client -> server: emote broadcast
+	MatchUpdate = "MatchUpdate", -- server -> all clients: match state snapshot for the HUD
+	KillFeed = "KillFeed", -- server -> all clients: one killfeed line (killer/victim/weapon)
 }
 
 Contract.RemoteFunctions = {

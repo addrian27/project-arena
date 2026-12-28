@@ -9,7 +9,9 @@ local scripts = script.Parent
 local MovementController = require(scripts:WaitForChild("Controller"):WaitForChild("MovementController"))
 local CameraController = require(scripts:WaitForChild("Controller"):WaitForChild("CameraController"))
 local WeaponClient = require(scripts:WaitForChild("Weapons"):WaitForChild("WeaponClient"))
+local MatchHud = require(scripts:WaitForChild("Hud"):WaitForChild("MatchHud"))
 
 CameraController.start()
 MovementController.start()
 WeaponClient.start()
+MatchHud.start()

@@ -15,6 +15,10 @@ local Damage = require(ReplicatedStorage:WaitForChild("Combat"):WaitForChild("Da
 local RateLimiter = require(ReplicatedStorage:WaitForChild("Util"):WaitForChild("RateLimiter"))
 local Arena = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("Arena"))
 
+-- Server-only kill bus (Phase 2): MatchService consumes these announcements
+-- for match scoring and the killfeed.
+local KillBus = require(game:GetService("ServerScriptService"):WaitForChild("KillBus"))
+
 -- Rate limit: one token bucket per player. Capacity 4 + 15 shots/s refill
 -- covers the fastest weapon (Viper, 900 rpm = 15/s) plus slack; the
 -- per-weapon interval check below enforces exact fire rates.
@@ -221,6 +225,10 @@ local function handleShot(player: Player, payload: any)
 				damage = Damage.compute(weapon, zoneNow, distance)
 				targetHumanoid:TakeDamage(damage, player)
 				killed = targetHumanoid.Health <= 0
+				if killed then
+					-- Phase 2: announce the elimination for match scoring + killfeed.
+					KillBus.publish(player.UserId, targetCharacter.Name, weapon.id)
+				end
 			end
 		end
 	else

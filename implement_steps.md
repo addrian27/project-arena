@@ -273,3 +273,18 @@ Per GAME_PLAN §6/§7 (step 13: match loop), Phase 2 starts with the server-auth
 - `src/repeatable/Match/MatchState.luau` — state machine: Lobby → Countdown → RoundActive → RoundEnd → MatchEnd. Two styles: **RoundBased** (Duel/Team Duel, first to N rounds, 90 s rounds per §7) and **Continuous** (FFA, points per kill, first to 250). Pure functions (`new`, `start`, `advance`, `registerElimination`, `rulesFromMode`); input states are never mutated; side keys are opaque strings so the server can map players or teams onto them.
 - `tests/MatchStateSpec.luau` — 17 specs covering both styles, timeouts/draws, purity, and rules mapping from the shipped Modes rows. Suite now **61 tests**.
 - Note: MatchState deliberately does not require Modes (stays dependency-free under lune and Studio); the server maps Modes rows via `rulesFromMode`. Next: MatchService (server wiring + kill hook) and the match HUD (score, round timer, killfeed).
+
+### 2026-12-28 — Phase 2b: match service + kill bus + match HUD (BUILD v6)
+
+Server/client wiring for the match loop (step 13), on top of the pure core from 2a.
+
+- `src/server/KillBus.luau` — server-only BindableEvent bus: CombatService publishes confirmed kills (killer user id, victim name, weapon id); MatchService consumes them. BindableEvents do not replicate, so the channel is strictly server-to-server; clients learn about kills only through remotes (design rule #1: the server owns match truth).
+- `CombatService` — publishes to KillBus when a shot is confirmed as a kill (require + one guarded call); the damage path itself is untouched.
+- `src/server/Match/MatchService.server.luau` — owns the live MatchState: auto-starts 5 s after the first player joins (solo Studio test), advances on Heartbeat, consumes kills for FFA scoring (2 pts/kill, first to 250), replicates state snapshots to all clients every 0.25 s, sends killfeed lines, and auto-restarts a fresh match 6 s after MatchEnd so playtests loop forever. Mode is a Phase 2b placeholder: **FreeForAll** (works solo — dummies are valid targets); Duel/Team Duel wiring lands with Phase 2c (needs lobbies/teams).
+- Remotes: `MatchUpdate` + `KillFeed` added to the Contract; created in their own `MatchRemotes` folder to avoid a load-order race with CombatService's `Remotes` folder.
+- `src/client/Hud/MatchHud.luau` — top-center phase/timer/score board (Lobby → Countdown → FFA timer + "YOU x | LEADER y | FIRST TO 250" → round/match-end banners) + top-right killfeed (5 lines, 5 s lifetime, own kills in green). Pure rendering of server snapshots — no client-side simulation. Wired through `Main.client.luau`.
+- BUILD v5 → **v6** (arena sign, corner tag, WeaponClient tag).
+- ContractSpec: +1 test (match remote names declared) → suite **62 tests**.
+- Verified: stylua clean, `luau-analyze` clean, 62/62 tests pass, rbxlx rebuilt — fragments KillBus/MatchService/MatchHud/MatchRemotes/MatchUpdate/KillFeed/BUILD v6 all present, BUILD v5 gone. (Note: `Select-String` fragment scans proved unreliable on this file; `Get-Content -Raw` + `.Contains` is the verified method.)
+
+Retest: close Studio completely → open `dev\build.rbxlx` → corner tag reads **BUILD v6** → ~5 s after joining, a 3-2-1 countdown starts → shoot a dummy: health bar drains, it dies, killfeed shows "You ▸ TestDummy_N [Karma]", score +2, 8:00 timer counts down.

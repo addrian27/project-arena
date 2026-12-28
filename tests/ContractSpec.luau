@@ -54,4 +54,9 @@ Harness.test("remote name tables are populated", function()
 	Harness.assertTrue(functionCount >= 2, "expected several remote functions")
 end)
 
+Harness.test("match remotes are declared (Phase 2)", function()
+	Harness.assertTrue(Contract.RemoteEvents.MatchUpdate == "MatchUpdate", "MatchUpdate name")
+	Harness.assertTrue(Contract.RemoteEvents.KillFeed == "KillFeed", "KillFeed name")
+end)
+
 return {}
