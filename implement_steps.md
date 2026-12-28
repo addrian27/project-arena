@@ -409,6 +409,7 @@ Next in 3b: the teleport router + hub — **unblocked**: `dev/places.json` recor
 
 - Standardized the build output name to `dev/project-arena.rbxlx` everywhere: CI (`.github/workflows/ci.yml` builds `dev/project-arena.rbxlx` and uploads artifact `project-arena-build`) and every doc/retest line above.
 - Deleted the stale duplicates: `dev/build.rbxlx` and `dev/build - Copy.rbxlx` (58 KB, superseded v6-era manual copy). `dev/project-arena.rbxlx` rebuilt fresh from the same source — the Studio workflow from here is exactly one file to open and one name to publish.
+- CI gotcha (found by the v11 push): `dev/places.json` was the only tracked file under `dev/`; once place IDs moved to `Config/Places`, fresh checkouts no longer contained the directory — and rojo refuses to build when the output's parent path does not exist (os error 3). The CI build step now runs `mkdir -p dev` first. Local builds kept passing only because `dev/` happens to exist on this machine.
 
 ## BUILD v11 — teleport router + hub handoff (2026-12-28)
 

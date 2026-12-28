@@ -57,7 +57,12 @@ jobs:
         run: .rokit/bin/lune run tests/run.luau
 
       - name: Build place file (Rojo)
-        run: .rokit/bin/rojo build default.project.json -o dev/project-arena.rbxlx
+        # dev/ holds no tracked files since place IDs moved to Config/Places,
+        # so fresh checkouts lack the directory - and rojo will not create the
+        # output's parent path itself (os error 3).
+        run: |
+          mkdir -p dev
+          .rokit/bin/rojo build default.project.json -o dev/project-arena.rbxlx
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
