@@ -7,7 +7,7 @@ Executable companion to [`GAME_PLAN.md`](./GAME_PLAN.md). Every step is tagged:
 
 Each step lists **Output** (what exists after) and **Verify** (how we know it's done). Steps run top-to-bottom; a phase is complete when all its steps are.
 
-> **Status (2026-12-28):** Phases 0–2c complete (movement/combat, greybox arena, match loop, profile persistence + leaderstats). **Phase 3a complete** (step 21 economy slice): idempotent match rewards (keys/XP/level, first-win-of-day) + results screen — BUILD v8, 85/85 tests green; CI is checked on GitHub ([addrian27/project-arena](https://github.com/addrian27/project-arena)) after every push. Next: **Phase 3b** — queue + Duel/TeamDuel (steps 19–20); the teleport wiring is blocked on place IDs in `dev/places.json`. Studio installed + logged in (step 6 ✅). See the Execution log at the bottom.
+> **Status (2026-12-28):** Phases 0–2c complete (movement/combat, greybox arena, match loop, profile persistence + leaderstats). **Phase 3a complete** (economy + results screen, BUILD v8). **Phase 3b in progress**: pure matchmaking core (step 19) — MMR pairing with expanding window, party clustering, Team Duel team balancing — 17 specs, suite 102/102 green; BUILD stays v8 (nothing runtime-visible changes yet). Next in 3b: queue service wiring (Contract remotes + per-mode queues) then the Duel/TeamDuel match flow; teleport stays blocked on place IDs in `dev/places.json`. CI is checked on GitHub ([addrian27/project-arena](https://github.com/addrian27/project-arena)) after every push. Studio installed + logged in (step 6 ✅). See the Execution log at the bottom.
 
 ---
 
@@ -318,3 +318,17 @@ First Phase 3 slice (GAME_PLAN §4 step 8, §8): finishing a match pays out idem
 - Verified: stylua clean, `luau-analyze` clean, **85/85** tests pass, rbxlx rebuilt (114,893 bytes) — fragments Rewards / applyMatch / firstWinOfDayKeys / MatchBus / buildMatchSummary / ResultsScreen / ResultsRemotes / Keys / BUILD v8 present; BUILD v7 gone.
 
 Retest: close Studio completely → open `dev\build.rbxlx` → corner tag reads **BUILD v8** → play a full FFA match (kill dummies to 250 pts, or let the 8:00 timer expire) → the results overlay appears with scoreboard + rewards line → the leaderstats panel now shows **Keys** alongside Wins → ~6 s later the next countdown starts and the overlay hides itself. With API-services access off, saves stay in-memory (one yellow warning) — Keys still update for the session, which is all this build tests.
+
+### Phase 3b — step 19 (queue core) — 2026-12-28
+
+First 3b slice: the matchmaking brain as a pure module, headless-tested before any server wiring exists (same discipline as MatchState in 2a / Rewards in 3a). No BUILD bump — nothing runtime-visible changes yet.
+
+- `src/repeatable/Queue/QueueCore.luau` — pure core (no Roblox APIs, inputs never mutated or reordered):
+  - **Clusters**: party members queue as one unit (solos form single-member clusters); cluster rating = floor of the mean MMR; cluster wait counts from the earliest member's join.
+  - **Expanding window** (stretch matching): the pairing window starts at ±50 MMR, widens +5 per second of wait, and unlocks completely after 90 s — tight duels stay tight for fresh joiners, but nobody waits forever. All constants overridable per call (specs use small numbers).
+  - **formMatch(entries, now, teamSize, options)**: the anchor is the longest-waiting cluster; partners are drawn by MMR proximity. 1v1 additionally requires the partner inside the anchor's window (the quality gate — a close pair never forms across a big gap); team modes fill proximity-first + count-balanced with parties kept intact, and a proposal is refused when party sizes cannot split evenly (retried on later ticks as waits change). Deterministic: every sort has a full tiebreak chain (wait → joinedAt → userId), so the same queue + clock always yields the same proposal.
+  - **Validation helpers** (step 19: "server validates level, ban status, party"): `isEligible(strikes, level)` — defaults: banned at 3 strikes, minimum level 1 — and `partyFitsTeam(partySize, teamSize)`. FFA is deliberately not queued (it is the public mid-join mode, step 20).
+- `tests/QueueCoreSpec.luau` — 17 specs: window boundaries + unlock, clustering (floor-mean rating, wait from earliest join, longest-wait-first ordering), duel pairing (near/far gaps, window expansion, waitUntilAny, closest-partner pick), party cohesion (2v2, mixed-size 3v3), uneven-split refusal, oversized-party skip, removeEntry purity, validation gates, determinism + input purity. Suite 85 → **102 tests**.
+- Verified: stylua clean, `luau-analyze` clean (sort comparators needed explicit `Cluster` annotations — the analyzer does not infer callback parameter types here), rbxlx rebuilt (**124,127 bytes**) with QueueCore / formMatch / clusterEntries / waitUntilAny fragments present.
+
+Next in 3b: `QueueService.server` (queue remotes in Contract, live per-mode queues, pairing tick, eligibility pulled from ProfileStore sessions) → Duel/TeamDuel match flow on MatchState's RoundBased rules → the teleport router once place IDs exist (`dev/places.json` is still the one blocker).

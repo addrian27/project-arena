@@ -19,6 +19,7 @@ require("./ArenaSpec")
 require("./MatchStateSpec")
 require("./ProfileSpec")
 require("./RewardsSpec")
+require("./QueueCoreSpec")
 
 local ok = Harness.run()
 if not ok then
