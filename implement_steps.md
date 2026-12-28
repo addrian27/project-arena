@@ -231,3 +231,11 @@ User playtested the feel test and reported: dummies "spawn and disappear too fas
 - **Visible spawn pads:** translucent blue 8×8 pads on the floor under each spawn trigger, so spawn points are locatable at a glance.
 - **Dummies:** 100 → 300 HP (readable ~1.3 s time-to-kill on body shots), respawn 3 → 1.5 s so the arena never feels empty, and a floating health bar (green → red) above each head so damage is visible (`TestDummies.server.luau`).
 - Verified: stylua clean, `luau-analyze` clean, 44/44 tests pass, `dev\build.rbxlx` rebuilt — retest by reopening it in Studio.
+
+### 2026-12-28 — Playtest feedback round 2: first-person camera + build marker
+
+User retested but the Studio window still held the old in-memory copy (file on disk verified as the new build: grid/pads/300 HP dummies all present in the rbxlx). Reported: "still no floor", dummies still vanishing fast, and — new, real bug — "my character appears in front of the weapon": the viewmodel placeholder is positioned relative to the *third-person* camera, so the player's own body sat between camera and gun.
+
+- **`src/client/Controller/CameraController.luau` (new):** forces first person (`CameraMin/MaxZoomDistance = 0`) and sets all character parts to Transparency 1 on every spawn, so the viewmodel reads as the held weapon. Safe because the server raycast already excludes the shooter's whole character. Drop the module from `Main.client.luau` to go back to third person.
+- **Build marker:** `ArenaSetup` now floats a "BUILD v2" BillboardGui sign over the arena center and prints the marker to Output — playtest rounds kept hitting stale Studio windows, so the running build is now verifiable at a glance (no sign = old build).
+- Verified: stylua clean, `luau-analyze` clean, tests pass, rbxlx rebuilt.

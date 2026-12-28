@@ -99,4 +99,42 @@ for i, spawn in ipairs(Arena.Spawns) do
 	pad.Parent = arenaFolder
 end
 
+-- Build marker: a floating sign so playtests can verify at a glance which
+-- build is running. Playtest feedback loops kept hitting stale Studio
+-- windows showing an old in-memory copy; the sign makes that visible.
+-- If you do not see this sign, you are not running this build.
+local BUILD_MARKER = "BUILD v2 - 2026-12-28 (grid + pads + 300 HP dummies + first person)"
+
+local signAnchor = Instance.new("Part")
+signAnchor.Name = "BuildSign"
+signAnchor.Size = Vector3.new(1, 1, 1)
+signAnchor.CFrame = CFrame.new(0, 16, 0)
+signAnchor.Anchored = true
+signAnchor.CanCollide = false
+signAnchor.CanQuery = false
+signAnchor.Transparency = 1
+signAnchor.Parent = arenaFolder
+
+local sign = Instance.new("BillboardGui")
+sign.Name = "BuildSignGui"
+sign.Size = UDim2.new(12, 0, 1.4, 0)
+sign.StudsOffset = Vector3.new(0, 1.2, 0)
+sign.Adornee = signAnchor
+sign.AlwaysOnTop = true
+sign.MaxDistance = 1000
+sign.Parent = signAnchor
+
+local signText = Instance.new("TextLabel")
+signText.Name = "Text"
+signText.Size = UDim2.fromScale(1, 1)
+signText.BackgroundTransparency = 1
+signText.TextColor3 = Color3.fromRGB(120, 220, 255)
+signText.TextScaled = true
+signText.Font = Enum.Font.GothamBold
+signText.Text = BUILD_MARKER
+signText.Parent = sign
+
+print("[ProjectArena] " .. BUILD_MARKER)
+print(("[ProjectArena] arena built: floor + %d parts + grid + %d spawn pads"):format(#Arena.Parts, #Arena.Spawns))
+
 arenaFolder.Parent = Workspace
