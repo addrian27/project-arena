@@ -1,6 +1,6 @@
 {
-	"_note": "Fill place IDs after creating the Roblox universe (implement_steps.md step 7). null = not created yet.",
-	"hub": null,
+	"_note": "Universe place IDs (implement_steps.md step 7). Single-place pattern: matches run as reserved private servers of the hub place (TeleportService:ReserveServer), so no separate match place is needed — matchDuel/matchPublic stay null unless matches ever move to a different build. Place IDs are public (visible in the experience URL); safe to commit.",
+	"hub": 71176590881643,
 	"matchDuel": null,
 	"matchPublic": null
 }
