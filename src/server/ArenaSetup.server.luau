@@ -85,7 +85,6 @@ for i, spawn in ipairs(Arena.Spawns) do
 	spawnLocation.Anchored = true
 	spawnLocation.Neutral = true
 	spawnLocation.Duration = 0
-	spawnLocation.AllowTeamChangeOnDeath = false
 	spawnLocation.Transparency = 1
 	spawnLocation.CanCollide = false
 	spawnLocation.CFrame = CFrame.new(spawn.x, spawn.y, spawn.z)
@@ -108,7 +107,7 @@ end
 -- build is running. Playtest feedback loops kept hitting stale Studio
 -- windows showing an old in-memory copy; the sign makes that visible.
 -- If you do not see this sign, you are not running this build.
-local BUILD_MARKER = "BUILD v3 - 2026-12-28 (muzzle fix + robust arena + corner build tag)"
+local BUILD_MARKER = "BUILD v4 - 2026-12-28 (spawn fix: removed invalid SpawnLocation property)"
 
 local signAnchor = Instance.new("Part")
 signAnchor.Name = "BuildSign"

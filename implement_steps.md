@@ -248,3 +248,11 @@ User retested; still no floor/grid/sign visible, and Output showed `WeaponClient
 - **Arena robustness:** `ArenaSetup` now parents the arena folder to Workspace *before* building decorations, so a mid-build error can no longer wipe out floor/parts; added a startup print (`[ProjectArena] ArenaSetup script started`) so Output forms a diagnostic ladder: no prints = old build / script not running; "started" without "BUILD v3" = died mid-build (red error shows where); both prints = arena built.
 - **Corner build tag:** "BUILD v3 - 2026-12-28" label in the top-left of the HUD (`WeaponClient.ensureHud`) — build confirmation that never requires looking at the world sign.
 - Verified: stylua clean, `luau-analyze` clean, tests pass, rbxlx rebuilt.
+
+### 2026-12-28 — Playtest feedback round 4: invalid SpawnLocation property
+
+The Studio window finally loaded a new build (floor + grid visible; the error's line number `ArenaSetup:88` matches the v3 source exactly, confirming which build ran). Output showed one runtime error: `AllowTeamChangeOnDeath is not a valid member of SpawnLocation "Spawn_1"`.
+
+- **Fix:** removed `spawnLocation.AllowTeamChangeOnDeath = false` — the property does not exist in the current API, and nothing needs it: `Neutral = true` already makes spawns team-agnostic and Phase 1 has no teams. Before the fix, the error killed ArenaSetup mid-spawn-loop, so spawns 2–4, the pads, and the sign were never created (floor/grid survived thanks to v3's early parenting — the safety net worked).
+- **Marker bump:** BUILD v3 → **v4** (sign, corner tag, Output print) so the fix is verifiable at a glance.
+- Verified: stylua clean, `luau-analyze` clean, tests pass, rbxlx rebuilt and confirmed free of `AllowTeamChangeOnDeath`.
