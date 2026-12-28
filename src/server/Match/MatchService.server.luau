@@ -6,19 +6,23 @@
 --
 -- Phase 2b scope: Free For All only, auto-starting a few seconds after the
 -- first player arrives so solo Studio playtests exercise the full loop
--- (countdown -> live -> kills -> match end -> auto-restart). Duel and Team
--- Duel need real lobbies/teams; that wiring lands with Phase 2c.
+-- (countdown -> live -> kills -> match end -> auto-restart). Phase 3a adds
+-- the finished-match summary (MatchBus) that feeds rewards and the results
+-- screen. Duel and Team Duel need real lobbies/teams; that wiring lands with
+-- the Phase 3b queue.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local ServerScriptService = game:GetService("ServerScriptService")
+local HttpService = game:GetService("HttpService")
 
 local Contract = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Contract"))
 local Modes = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("Modes"))
 local Weapons = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("Weapons"))
 local MatchState = require(ReplicatedStorage:WaitForChild("Match"):WaitForChild("MatchState"))
 local KillBus = require(ServerScriptService:WaitForChild("KillBus"))
+local MatchBus = require(ServerScriptService:WaitForChild("MatchBus"))
 
 -- Phase 2b placeholder mode: FFA works solo (test dummies are valid targets)
 -- and needs no lobby. Mode selection UI replaces this constant in Phase 3+.
@@ -56,6 +60,11 @@ end
 
 local currentState: MatchState.MatchState = freshState()
 
+-- Per-match bookkeeping for the results flow (Phase 3a): a fresh GUID per
+-- match (the idempotency key for rewards) and confirmed kills per player.
+local currentMatchId: string = HttpService:GenerateGUID()
+local matchKills: { [number]: number } = {}
+
 local lobbySince: number? = nil
 local restartPending = false
 local replicateAccumulator = 0
@@ -69,6 +78,32 @@ local function weaponDisplayName(weaponId: string): string
 	return weaponId
 end
 
+-- Snapshot of the finished match for the economy/results flow (Phase 3a):
+-- every player present, their kills this match, their score, and whether
+-- they won. Score reads points for Continuous modes, round wins otherwise.
+local function buildMatchSummary(state: MatchState.MatchState, matchId: string): MatchBus.MatchSummary
+	local rows: { MatchBus.PlayerRow } = {}
+	for _, player in ipairs(Players:GetPlayers()) do
+		local sideKey = "p" .. player.UserId
+		local score = state.points[sideKey]
+		if score == nil then
+			score = state.roundWins[sideKey]
+		end
+		local won: boolean? = nil
+		if state.winner ~= nil then
+			won = state.winner == sideKey
+		end
+		table.insert(rows, {
+			userId = player.UserId,
+			name = player.Name,
+			kills = matchKills[player.UserId] or 0,
+			score = score or 0,
+			won = won,
+		})
+	end
+	return { matchId = matchId, mode = ACTIVE_MODE, winner = state.winner, players = rows }
+end
+
 local function replicate()
 	matchUpdateRemote:FireAllClients(currentState)
 end
@@ -80,14 +115,22 @@ local function applyEvents(events: { MatchState.MatchEvent })
 		return
 	end
 	for _, event in ipairs(events) do
-		if event.kind == "MatchEnded" and not restartPending then
-			restartPending = true
-			task.delay(RESTART_SECONDS, function()
-				currentState = freshState()
-				lobbySince = nil
-				restartPending = false
-				replicate()
-			end)
+		if event.kind == "MatchEnded" then
+			-- Phase 3a: hand the finished match to the economy before the
+			-- restart is scheduled. The state machine emits MatchEnded exactly
+			-- once per match, so this fires once per match.
+			MatchBus.publish(buildMatchSummary(currentState, currentMatchId))
+			if not restartPending then
+				restartPending = true
+				task.delay(RESTART_SECONDS, function()
+					currentState = freshState()
+					currentMatchId = HttpService:GenerateGUID()
+					matchKills = {}
+					lobbySince = nil
+					restartPending = false
+					replicate()
+				end)
+			end
 		end
 	end
 	replicate()
@@ -99,6 +142,8 @@ KillBus.onKilled(function(killerUserId: number, victimName: string, weaponId: st
 	if restartPending then
 		return
 	end
+	-- Phase 3a: per-player kill tally for the match summary (rewards).
+	matchKills[killerUserId] = (matchKills[killerUserId] or 0) + 1
 	local killer = Players:GetPlayerByUserId(killerUserId)
 	if not killer then
 		return -- already left; the kill counts for nobody

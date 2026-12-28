@@ -1,0 +1,122 @@
+--!strict
+local Harness = require("./harness")
+local Profile = require("../src/repeatable/Save/Profile")
+local Rewards = require("../src/repeatable/Save/Rewards")
+
+local CFG = Rewards.CONFIG
+
+Harness.test("levelForXp: linear curve boundaries", function()
+	Harness.assertEquals(Rewards.levelForXp(0), 1)
+	Harness.assertEquals(Rewards.levelForXp(Rewards.XP_PER_LEVEL - 1), 1)
+	Harness.assertEquals(Rewards.levelForXp(Rewards.XP_PER_LEVEL), 2)
+	Harness.assertEquals(Rewards.levelForXp(3 * Rewards.XP_PER_LEVEL), 4)
+	Harness.assertEquals(Rewards.levelForXp(-100), 1, "negative xp floors at level 1")
+end)
+
+Harness.test("applyMatch: first win of the day grants win + first-win keys", function()
+	local profile = Profile.new()
+	local summary = Rewards.applyMatch(profile, { won = true, kills = 3 }, "match-a", 7, "2026-12-28")
+	Harness.assertFalse(summary.alreadyProcessed)
+	Harness.assertTrue(summary.firstWin)
+	Harness.assertEquals(summary.keysEarned, CFG.keysPerWin + 3 * CFG.keysPerKill + CFG.firstWinOfDayKeys)
+	Harness.assertEquals(profile.keys, summary.keysEarned)
+	Harness.assertEquals(profile.stats.wins, 1)
+	Harness.assertEquals(profile.stats.matches, 1)
+	Harness.assertEquals(profile.questState.lastFirstWinDate, "2026-12-28")
+end)
+
+Harness.test("applyMatch: second win same day gets no first-win bonus", function()
+	local profile = Profile.new()
+	Rewards.applyMatch(profile, { won = true, kills = 0 }, "match-a", 7, "2026-12-28")
+	local summary = Rewards.applyMatch(profile, { won = true, kills = 0 }, "match-b", 7, "2026-12-28")
+	Harness.assertFalse(summary.firstWin)
+	Harness.assertEquals(summary.keysEarned, CFG.keysPerWin)
+	Harness.assertEquals(profile.stats.wins, 2)
+end)
+
+Harness.test("applyMatch: first-win bonus returns the next day", function()
+	local profile = Profile.new()
+	Rewards.applyMatch(profile, { won = true, kills = 0 }, "match-a", 7, "2026-12-28")
+	local summary = Rewards.applyMatch(profile, { won = true, kills = 0 }, "match-b", 7, "2026-12-29")
+	Harness.assertTrue(summary.firstWin)
+	Harness.assertEquals(summary.keysEarned, CFG.keysPerWin + CFG.firstWinOfDayKeys)
+end)
+
+Harness.test("applyMatch: loss grants loss keys, no first win", function()
+	local profile = Profile.new()
+	local summary = Rewards.applyMatch(profile, { won = false, kills = 2 }, "match-a", 7, "2026-12-28")
+	Harness.assertFalse(summary.firstWin)
+	Harness.assertEquals(summary.keysEarned, CFG.keysPerLoss + 2 * CFG.keysPerKill)
+	Harness.assertEquals(profile.stats.losses, 1)
+	Harness.assertEquals(profile.stats.wins, 0)
+end)
+
+Harness.test("applyMatch: draw (won = nil) adds no win/loss keys but counts the match", function()
+	local profile = Profile.new()
+	local summary = Rewards.applyMatch(profile, { won = nil, kills = 4 }, "match-a", 7, "2026-12-28")
+	Harness.assertEquals(summary.keysEarned, 4 * CFG.keysPerKill)
+	Harness.assertEquals(profile.stats.matches, 1)
+	Harness.assertEquals(profile.stats.wins, 0)
+	Harness.assertEquals(profile.stats.losses, 0)
+end)
+
+Harness.test("applyMatch: kill bonus caps", function()
+	local profile = Profile.new()
+	local summary = Rewards.applyMatch(profile, { won = nil, kills = 99 }, "match-a", 7, "2026-12-28")
+	Harness.assertEquals(summary.keysEarned, CFG.killBonusCap, "kill keys clamp to the cap")
+end)
+
+Harness.test("applyMatch: negative kills count as zero", function()
+	local profile = Profile.new()
+	local summary = Rewards.applyMatch(profile, { won = nil, kills = -5 }, "match-a", 7, "2026-12-28")
+	Harness.assertEquals(summary.keysEarned, 0)
+	Harness.assertEquals(summary.xpEarned, 0)
+end)
+
+Harness.test("applyMatch: idempotent per (matchId, player)", function()
+	local profile = Profile.new()
+	local first = Rewards.applyMatch(profile, { won = true, kills = 2 }, "match-a", 7, "2026-12-28")
+	local keysAfterFirst = profile.keys
+	local xpAfterFirst = profile.xp
+	local second = Rewards.applyMatch(profile, { won = true, kills = 2 }, "match-a", 7, "2026-12-28")
+	Harness.assertTrue(second.alreadyProcessed)
+	Harness.assertEquals(second.keysEarned, 0)
+	Harness.assertEquals(profile.keys, keysAfterFirst, "no key dupe on retry")
+	Harness.assertEquals(profile.xp, xpAfterFirst, "no xp dupe on retry")
+	Harness.assertEquals(profile.stats.matches, 1, "no match dupe on retry")
+	Harness.assertEquals(first.keysEarned > 0, true)
+end)
+
+Harness.test("applyMatch: same player, different match grants again", function()
+	local profile = Profile.new()
+	Rewards.applyMatch(profile, { won = true, kills = 0 }, "match-a", 7, "2026-12-28")
+	local second = Rewards.applyMatch(profile, { won = true, kills = 0 }, "match-b", 7, "2026-12-28")
+	Harness.assertFalse(second.alreadyProcessed)
+	Harness.assertEquals(profile.stats.matches, 2)
+end)
+
+Harness.test("applyMatch: xp accrues and levels up", function()
+	local profile = Profile.new()
+	-- 2 wins + 25 kills each: enough xp to cross at least one level boundary
+	Rewards.applyMatch(profile, { won = true, kills = 25 }, "match-a", 7, "2026-12-28")
+	local summary = Rewards.applyMatch(profile, { won = true, kills = 25 }, "match-b", 7, "2026-12-29")
+	Harness.assertEquals(profile.xp, 2 * (CFG.xpPerWin + 25 * CFG.xpPerKill))
+	Harness.assertEquals(profile.level, Rewards.levelForXp(profile.xp))
+	Harness.assertTrue(summary.levelsGained >= 1, "25 kills + win should cross a level")
+end)
+
+Harness.test("applyMatch: mmr delta flows through recordMatch (and floors at 0)", function()
+	local profile = Profile.new()
+	profile.rank.mmr = 30
+	local summary = Rewards.applyMatch(profile, { won = false, kills = 0, mmrDelta = -500 }, "match-a", 7, "2026-12-28")
+	Harness.assertEquals(profile.rank.mmr, 0)
+	Harness.assertEquals(summary.mmrDeltaApplied, -30, "applied delta reflects the floor")
+
+	local winner = Profile.new()
+	winner.rank.mmr = 1200
+	local winSummary = Rewards.applyMatch(winner, { won = true, kills = 0, mmrDelta = 25 }, "match-b", 8, "2026-12-28")
+	Harness.assertEquals(winner.rank.mmr, 1225)
+	Harness.assertEquals(winSummary.mmrDeltaApplied, 25)
+end)
+
+return {}

@@ -56,6 +56,10 @@ export type Profile = {
 	settings: { [string]: any },
 	questState: { [string]: any },
 	bans: { strikes: number },
+	-- Idempotency bookkeeping (Util/Grants): grant keys already applied for
+	-- this profile. Additive field — profiles stored without it still load
+	-- (validate fills in an empty table), so SCHEMA_VERSION stays 1.
+	processed: { [string]: boolean },
 }
 
 export type MatchResult = {
@@ -87,6 +91,7 @@ function Profile.new(): Profile
 		settings = {},
 		questState = {},
 		bans = { strikes = 0 },
+		processed = {},
 	}
 end
 
@@ -156,6 +161,7 @@ function Profile.validate(data: any): (Profile?, string?)
 		settings = if type(raw.settings) == "table" then raw.settings :: { [string]: any } else {},
 		questState = if type(raw.questState) == "table" then raw.questState :: { [string]: any } else {},
 		bans = { strikes = sanitizeNumber(bansRaw.strikes, 0, 0) },
+		processed = if type(raw.processed) == "table" then raw.processed :: { [string]: boolean } else {},
 	}
 	return profile, nil
 end

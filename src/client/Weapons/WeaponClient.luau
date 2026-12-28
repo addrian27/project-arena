@@ -104,7 +104,7 @@ local function updateRecoil(dt: number)
 	end
 end
 
-local BUILD_TAG = "BUILD v7 - 2026-12-28"
+local BUILD_TAG = "BUILD v8 - 2026-12-28"
 
 local function ensureHud()
 	if hudGui then

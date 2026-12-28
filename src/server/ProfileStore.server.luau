@@ -7,8 +7,9 @@
 -- other's writes. A full session-lock library (ProfileService-style
 -- heartbeats) lands with the hub/teleport phase in Phase 3.
 --
--- Currency/unlock grants are deliberately NOT here: they wire in with the
--- results screen (Phase 3, §4.8 - idempotent grants keyed by match UUID).
+-- Phase 3a: finished matches arrive via MatchBus; rewards (keys/XP/level,
+-- idempotent per match UUID via Util/Grants) are applied here and the
+-- results packet is broadcast on the MatchResults remote.
 --
 -- Studio note: with "Enable Studio Access to API Services" off, DataStore
 -- calls error. This service degrades to in-memory-only profiles and warns
@@ -20,8 +21,11 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local DataStoreService = game:GetService("DataStoreService")
 
 local Profile = require(ReplicatedStorage:WaitForChild("Save"):WaitForChild("Profile"))
+local Rewards = require(ReplicatedStorage:WaitForChild("Save"):WaitForChild("Rewards"))
 local Ranks = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("Ranks"))
+local Contract = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Contract"))
 local KillBus = require(ServerScriptService:WaitForChild("KillBus"))
+local MatchBus = require(ServerScriptService:WaitForChild("MatchBus"))
 
 local DATASTORE_NAME = "PlayerProfiles_v1"
 local LOCK_FIELD = "_lock"
@@ -36,6 +40,7 @@ local warnedUnavailable = false
 
 type StatWidgets = {
 	wins: IntValue,
+	keys: IntValue,
 	losses: IntValue,
 	kills: IntValue,
 	deaths: IntValue,
@@ -177,6 +182,7 @@ local function setupLeaderstats(player: Player, profile: Profile.Profile): StatW
 	-- Wins sorts first: the leaderboard orders by the first numeric value.
 	local widgets: StatWidgets = {
 		wins = intStat("Wins", profile.stats.wins),
+		keys = intStat("Keys", profile.keys),
 		losses = intStat("Losses", profile.stats.losses),
 		kills = intStat("Kills", profile.stats.kills),
 		deaths = intStat("Deaths", profile.stats.deaths),
@@ -195,6 +201,7 @@ local function syncLeaderstats(session: Session)
 	local stats = session.profile.stats
 	local widgets = session.widgets
 	widgets.wins.Value = stats.wins
+	widgets.keys.Value = session.profile.keys
 	widgets.losses.Value = stats.losses
 	widgets.kills.Value = stats.kills
 	widgets.deaths.Value = stats.deaths
@@ -219,6 +226,71 @@ local function onPlayerAdded(player: Player)
 		end)
 	end)
 end
+
+-- Match results (Phase 3a) ---------------------------------------------------
+-- ProfileStore owns its own remote folder (same one-folder-per-service
+-- pattern as MatchRemotes): the results packet carries the scoreboard plus
+-- each player's idempotent rewards, so the client renders everything from a
+-- single payload.
+
+local resultsFolder = Instance.new("Folder")
+resultsFolder.Name = "ResultsRemotes"
+
+local matchResultsRemote = Instance.new("RemoteEvent")
+matchResultsRemote.Name = Contract.RemoteEvents.MatchResults
+matchResultsRemote.Parent = resultsFolder
+
+resultsFolder.Parent = ReplicatedStorage
+
+MatchBus.onMatchEnded(function(summary: MatchBus.MatchSummary)
+	local todayDate = os.date("!%Y-%m-%d") -- UTC day boundary, identical on every server
+	local rows = {}
+	for _, row in ipairs(summary.players) do
+		local session = sessions[row.userId]
+		local rewards = nil
+		if session then
+			-- FFA is unrated for now (mmrDelta nil); Duel brings Elo deltas
+			-- with the Phase 3b queue.
+			rewards = Rewards.applyMatch(
+				session.profile,
+				{ won = row.won, kills = row.kills, mmrDelta = nil },
+				summary.matchId,
+				row.userId,
+				todayDate
+			)
+			syncLeaderstats(session)
+			-- Persist promptly: a crash right after the match should not lose
+			-- the grants. saveProfile retries on its own; Studio without API
+			-- access degrades to in-memory (warn once).
+			task.spawn(saveProfile, row.userId, session.profile)
+		end
+		table.insert(rows, {
+			userId = row.userId,
+			name = row.name,
+			kills = row.kills,
+			score = row.score,
+			won = row.won,
+			rewards = rewards, -- nil when the player left mid-match (no session)
+		})
+	end
+
+	local winnerName: string? = nil
+	if summary.winner ~= nil then
+		for _, row in ipairs(rows) do
+			if "p" .. row.userId == summary.winner then
+				winnerName = row.name
+				break
+			end
+		end
+	end
+
+	matchResultsRemote:FireAllClients({
+		matchId = summary.matchId,
+		mode = summary.mode,
+		winnerName = winnerName,
+		players = rows,
+	})
+end)
 
 Players.PlayerAdded:Connect(onPlayerAdded)
 for _, player in ipairs(Players:GetPlayers()) do
