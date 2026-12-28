@@ -361,3 +361,14 @@ Third 3b slice: the client side of matchmaking — **BUILD v9**.
 Retest: close Studio completely → open `dev\project-arena.rbxlx` → corner sign reads **BUILD v9** → bottom-left panel shows the two queue buttons → click **Queue Duel** → status shows "Searching for Duel..." with the wait ticking and the queue count → click **Leave** → idle. A match only *forms* with a second player queued (Studio: two local clients, or wait for the hub/teleport phase) — solo you can exercise join, timer, cancel and the error line, which is all this build claims.
 
 Next in 3b: Duel/TeamDuel match flow on MatchState's RoundBased rules (team-wipe generalization — a round ends when one team is fully eliminated) → the teleport router once place IDs exist (`dev/places.json` is still the one blocker).
+
+### Phase 3b — step 19 (TeamWipe round rules) — 2026-12-28
+
+Fourth 3b slice: generalizing MatchState's RoundBased so Team Duel rounds end on full team elimination. Pure rules change only — no BUILD bump (nothing runtime-visible: FFA is still the only live mode; the Duel/TeamDuel service wiring is the next slice).
+
+- `src/repeatable/Config/Modes.luau` — new `teamSize` field on mode rows: Duel 1, Team Duel 5 (FFA nil — Continuous ignores it).
+- `src/repeatable/Match/MatchState.luau` — `MatchRules` gains `roundEndsOn` (`"FirstElimination" | "TeamWipe"`) and `sideSize`; `rulesFromMode` derives TeamWipe whenever `teamSize > 1`. `registerElimination` gains an optional `victimSideKey`: under TeamWipe a partial elimination is recorded in a new per-round `roundDeaths` tally (reset at every RoundStarted, cloned for purity) and the round only ends once a side has taken `sideSize` deaths — the round then goes to `scorerKey`, so the server must attribute the finishing blow to a member of the surviving team (friendly-fire/environmental deaths are the server's attribution problem, documented on the function). FirstElimination (Duel) and Continuous (FFA) behavior is byte-for-byte unchanged; `MatchState.new` rejects `sideSize < 1`.
+- `tests/MatchStateSpec.luau` — six new TeamWipe tests: partial eliminations keep the round alive, a wipe credits the surviving team, deaths reset each round, first team to `roundsToWin` wins the match, a missing `victimSideKey` is rejected, and input-state purity. The `rulesFromMode` and invalid-rules tests gain `roundEndsOn`/`sideSize` assertions. `tests/ModesSpec.luau` asserts the new `teamSize` values. Suite 103 → **109 tests**.
+- Verified: stylua + `luau-analyze` clean, **109/109** tests, rbxlx rebuilt (**144,252 bytes**) with TeamWipe / roundEndsOn / roundDeaths / teamSize fragments present.
+
+Next in 3b: service wiring — MatchService runs Duel/TeamDuel matches from queue proposals (roster, wipe-mediated eliminations, per-round resets) and Elo deltas through Rewards (`Util/Elo` is tested and waiting) → the teleport router once place IDs exist (`dev/places.json` is still the one blocker).

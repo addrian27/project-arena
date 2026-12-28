@@ -9,6 +9,7 @@ export type ModeRules = {
 	displayName: string,
 	-- Round-based modes (Duel, Team Duel):
 	roundsToWin: number?,
+	teamSize: number?, -- players per side; > 1 makes rounds team-wipe based
 	-- Timer-based modes (Free For All):
 	roundSeconds: number?,
 	pointsToWin: number?,
@@ -25,6 +26,7 @@ Modes.All = {
 		id = "Duel",
 		displayName = "Duel",
 		roundsToWin = 5,
+		teamSize = 1,
 		maxPlayers = 2,
 		allowsMidJoin = false,
 	},
@@ -32,6 +34,7 @@ Modes.All = {
 		id = "TeamDuel",
 		displayName = "Team Duel",
 		roundsToWin = 5,
+		teamSize = 5,
 		maxPlayers = 10,
 		allowsMidJoin = false,
 	},

@@ -23,6 +23,12 @@ export type MatchRules = {
 	roundEndSeconds: number,
 	pointsToWin: number,
 	pointsPerKill: number,
+	-- RoundBased only: "FirstElimination" ends the round on any kill (Duel);
+	-- "TeamWipe" ends it only when one side is fully eliminated (Team Duel).
+	roundEndsOn: "FirstElimination" | "TeamWipe",
+	-- RoundBased + TeamWipe: players per side; a side is wiped once it has
+	-- taken this many deaths in the round.
+	sideSize: number,
 }
 
 -- Flat record (not a union) so HUD/remote consumers can read fields without
@@ -41,6 +47,9 @@ export type MatchState = {
 	phaseTimeLeft: number,
 	roundWins: { [string]: number },
 	points: { [string]: number },
+	-- Deaths taken this round per side key; TeamWipe rounds only, reset at
+	-- every RoundStarted. Empty in other modes.
+	roundDeaths: { [string]: number },
 	winner: string?,
 }
 
@@ -52,6 +61,7 @@ export type ModeLike = {
 	roundSeconds: number?,
 	pointsToWin: number?,
 	pointsPerKill: number?,
+	teamSize: number?,
 }
 
 local DEFAULT_COUNTDOWN_SECONDS = 3
@@ -75,6 +85,7 @@ local function clone(state: MatchState): MatchState
 		phaseTimeLeft = state.phaseTimeLeft,
 		roundWins = copyScores(state.roundWins),
 		points = copyScores(state.points),
+		roundDeaths = copyScores(state.roundDeaths),
 		winner = state.winner,
 	}
 end
@@ -116,6 +127,9 @@ function MatchState.new(rules: MatchRules): MatchState
 		if rules.roundsToWin < 1 then
 			error("MatchState.new: roundsToWin must be >= 1 for RoundBased", 2)
 		end
+		if rules.sideSize < 1 then
+			error("MatchState.new: sideSize must be >= 1 for RoundBased", 2)
+		end
 	else
 		if rules.pointsToWin < 1 or rules.pointsPerKill < 1 then
 			error("MatchState.new: pointsToWin and pointsPerKill must be >= 1 for Continuous", 2)
@@ -131,6 +145,7 @@ function MatchState.new(rules: MatchRules): MatchState
 		phaseTimeLeft = 0,
 		roundWins = {},
 		points = {},
+		roundDeaths = {},
 		winner = nil,
 	}
 end
@@ -168,6 +183,7 @@ function MatchState.advance(state: MatchState, dt: number): (MatchState, { Match
 		next.phase = "RoundActive"
 		next.roundNumber += 1
 		next.phaseTimeLeft = rules.roundSeconds
+		next.roundDeaths = {} -- fresh death tally every round
 		local event: MatchEvent = { kind = "RoundStarted", roundNumber = next.roundNumber }
 		table.insert(events, event)
 	elseif next.phase == "RoundActive" then
@@ -202,11 +218,21 @@ function MatchState.advance(state: MatchState, dt: number): (MatchState, { Match
 	return next, events
 end
 
--- Records an elimination scored by `scorerKey`. RoundBased: the first
--- elimination of a round wins it for the scorer. Continuous: awards
--- pointsPerKill and ends the match at pointsToWin. Eliminations outside
--- RoundActive are ignored (stray shots between rounds). Pure.
-function MatchState.registerElimination(state: MatchState, scorerKey: string): (MatchState, { MatchEvent })
+-- Records an elimination scored by `scorerKey`.
+-- RoundBased + FirstElimination (Duel): the first elimination of a round
+-- wins it for the scorer. RoundBased + TeamWipe (Team Duel): `victimSideKey`
+-- loses one member; partial eliminations are recorded but the round continues,
+-- and when that side reaches `rules.sideSize` deaths it is wiped -- the round
+-- then goes to `scorerKey`, so the server must attribute the finishing blow
+-- to a member of the surviving team (friendly-fire and environmental deaths
+-- are the server's attribution problem, not this module's). Continuous:
+-- awards pointsPerKill and ends the match at pointsToWin. Eliminations
+-- outside RoundActive are ignored (stray shots between rounds). Pure.
+function MatchState.registerElimination(
+	state: MatchState,
+	scorerKey: string,
+	victimSideKey: string?
+): (MatchState, { MatchEvent })
 	if state.phase ~= "RoundActive" then
 		return state, {}
 	end
@@ -226,10 +252,26 @@ function MatchState.registerElimination(state: MatchState, scorerKey: string): (
 		return next, events
 	end
 
-	next.roundWins[scorerKey] = (next.roundWins[scorerKey] or 0) + 1
+	local roundWinner: string? = nil
+	if rules.roundEndsOn == "TeamWipe" then
+		if victimSideKey == nil then
+			error("MatchState.registerElimination: TeamWipe rules need a victimSideKey", 2)
+		end
+		next.roundDeaths[victimSideKey] = (next.roundDeaths[victimSideKey] or 0) + 1
+		if next.roundDeaths[victimSideKey] >= rules.sideSize then
+			roundWinner = scorerKey
+		end
+	else
+		roundWinner = scorerKey
+	end
+	if roundWinner == nil then
+		return next, events -- partial elimination; the round continues
+	end
+
+	next.roundWins[roundWinner] = (next.roundWins[roundWinner] or 0) + 1
 	next.phase = "RoundEnd"
 	next.phaseTimeLeft = rules.roundEndSeconds
-	local event: MatchEvent = { kind = "RoundEnded", winner = scorerKey, reason = "Elimination" }
+	local event: MatchEvent = { kind = "RoundEnded", winner = roundWinner, reason = "Elimination" }
 	table.insert(events, event)
 	return next, events
 end
@@ -247,8 +289,11 @@ function MatchState.rulesFromMode(mode: ModeLike): MatchRules
 			roundEndSeconds = 0,
 			pointsToWin = mode.pointsToWin,
 			pointsPerKill = mode.pointsPerKill or 1,
+			roundEndsOn = "FirstElimination", -- unused by Continuous
+			sideSize = 1,
 		}
 	end
+	local teamSize = mode.teamSize or 1
 	return {
 		style = "RoundBased",
 		roundsToWin = mode.roundsToWin or 5,
@@ -257,6 +302,8 @@ function MatchState.rulesFromMode(mode: ModeLike): MatchRules
 		roundEndSeconds = DEFAULT_ROUND_END_SECONDS,
 		pointsToWin = 0,
 		pointsPerKill = 0,
+		roundEndsOn = if teamSize > 1 then "TeamWipe" else "FirstElimination",
+		sideSize = teamSize,
 	}
 end
 

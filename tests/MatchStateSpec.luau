@@ -24,6 +24,19 @@ local function ffaRules(): MatchState.MatchRules
 	return rules
 end
 
+-- Team Duel shape with short timers and small squads (sideSize 3 keeps
+-- wipe tests cheap); teamRules().sideSize is the only field tests override
+-- beyond the timers.
+local function teamRules(): MatchState.MatchRules
+	local rules = MatchState.rulesFromMode(Modes.All.TeamDuel)
+	rules.roundsToWin = 2 -- keep tests short
+	rules.roundSeconds = 10
+	rules.countdownSeconds = 2
+	rules.roundEndSeconds = 1
+	rules.sideSize = 3
+	return rules
+end
+
 -- Builds a state sitting in RoundActive, round 1.
 local function activeRound(rules: MatchState.MatchRules): MatchState.MatchState
 	local state = MatchState.new(rules)
@@ -48,6 +61,10 @@ Harness.test("new: rejects invalid rules", function()
 	local bad2 = ffaRules()
 	bad2.pointsPerKill = 0
 	Harness.assertEquals(pcall(MatchState.new, bad2), false, "pointsPerKill 0 rejected")
+
+	local bad3 = duelRules()
+	bad3.sideSize = 0
+	Harness.assertEquals(pcall(MatchState.new, bad3), false, "sideSize 0 rejected")
 end)
 
 Harness.test("start: Lobby -> Countdown, input untouched", function()
@@ -179,16 +196,21 @@ Harness.test("rulesFromMode: shipped modes map correctly", function()
 	Harness.assertEquals(duel.style, "RoundBased", "duel style")
 	Harness.assertEquals(duel.roundsToWin, 5, "duel rounds")
 	Harness.assertEquals(duel.roundSeconds, 90, "duel round seconds")
+	Harness.assertEquals(duel.roundEndsOn, "FirstElimination", "duel ends rounds on first kill")
+	Harness.assertEquals(duel.sideSize, 1, "duel side size")
 
 	local team = MatchState.rulesFromMode(Modes.All.TeamDuel)
 	Harness.assertEquals(team.style, "RoundBased", "team style")
 	Harness.assertEquals(team.roundsToWin, 5, "team rounds")
+	Harness.assertEquals(team.roundEndsOn, "TeamWipe", "team duel rounds end on a wipe")
+	Harness.assertEquals(team.sideSize, 5, "team duel side size")
 
 	local ffa = MatchState.rulesFromMode(Modes.All.FreeForAll)
 	Harness.assertEquals(ffa.style, "Continuous", "ffa style")
 	Harness.assertEquals(ffa.pointsToWin, 250, "ffa points")
 	Harness.assertEquals(ffa.pointsPerKill, 2, "ffa per kill")
 	Harness.assertEquals(ffa.roundSeconds, 480, "ffa round seconds")
+	Harness.assertEquals(ffa.sideSize, 1, "ffa side size (unused)")
 end)
 
 Harness.test("advance is pure: input state is never mutated", function()
@@ -198,6 +220,89 @@ Harness.test("advance is pure: input state is never mutated", function()
 	Harness.assertEquals(state.phase, "RoundActive", "phase untouched")
 	Harness.assertEquals(state.roundNumber, 1, "round untouched")
 	Harness.assertEquals(state.roundWins["p1"], nil, "scores untouched")
+end)
+
+-- TeamWipe (Team Duel): a round ends only when one side is fully
+-- eliminated; the surviving team (scorer of the finishing blow) wins it.
+
+Harness.test("TeamWipe: partial eliminations keep the round alive", function()
+	local state = activeRound(teamRules())
+	local next = state
+	for _ = 1, 2 do
+		next = MatchState.registerElimination(next, "teamA", "teamB")
+	end
+	Harness.assertEquals(next.phase, "RoundActive", "still active after 2 of 3 deaths")
+	Harness.assertEquals(next.roundWins["teamA"], nil, "no round win yet")
+	Harness.assertEquals(next.roundDeaths["teamB"], 2, "deaths recorded")
+end)
+
+Harness.test("TeamWipe: wiping a side ends the round for the surviving team", function()
+	local state = activeRound(teamRules())
+	state = MatchState.registerElimination(state, "teamA", "teamB")
+	state = MatchState.registerElimination(state, "teamA", "teamB")
+	local next, events = MatchState.registerElimination(state, "teamA", "teamB")
+	Harness.assertEquals(next.phase, "RoundEnd", "round over")
+	Harness.assertEquals(next.roundWins["teamA"], 1, "win credited to surviving team")
+	Harness.assertEquals(next.roundWins["teamB"], nil, "wiped side scores nothing")
+	Harness.assertEquals(#events, 1, "one event")
+	Harness.assertEquals(events[1].kind, "RoundEnded", "event kind")
+	Harness.assertEquals(events[1].winner, "teamA", "winner")
+	Harness.assertEquals(events[1].reason, "Elimination", "reason")
+end)
+
+Harness.test("TeamWipe: round deaths reset each round", function()
+	local rules = teamRules()
+	local state = activeRound(rules)
+	for _ = 1, 3 do
+		state = MatchState.registerElimination(state, "teamA", "teamB")
+	end
+	state = MatchState.advance(state, rules.roundEndSeconds) -- RoundEnd -> Countdown
+	state = MatchState.advance(state, rules.countdownSeconds) -- Countdown -> RoundActive 2
+	Harness.assertEquals(state.roundNumber, 2, "round 2")
+	Harness.assertEquals(state.roundDeaths["teamB"], nil, "death tally reset")
+	local next = state
+	for _ = 1, 2 do
+		next = MatchState.registerElimination(next, "teamA", "teamB")
+	end
+	Harness.assertEquals(next.phase, "RoundActive", "round 2 still active after 2 deaths")
+	Harness.assertEquals(next.roundWins["teamA"], 1, "only round 1's win stands")
+end)
+
+Harness.test("TeamWipe: first team to roundsToWin wins the match", function()
+	local rules = teamRules()
+	local state = activeRound(rules)
+	for round = 1, 2 do
+		for _ = 1, 3 do
+			state = MatchState.registerElimination(state, "teamA", "teamB")
+		end
+		if round == 1 then
+			state = MatchState.advance(state, rules.roundEndSeconds)
+			state = MatchState.advance(state, rules.countdownSeconds)
+		end
+	end
+	Harness.assertEquals(state.phase, "RoundEnd", "second round over")
+	Harness.assertEquals(state.roundWins["teamA"], 2, "two round wins")
+	local next, events = MatchState.advance(state, rules.roundEndSeconds)
+	Harness.assertEquals(next.phase, "MatchEnd", "match over")
+	Harness.assertEquals(next.winner, "teamA", "team wins")
+	Harness.assertEquals(#events, 1, "one event")
+	Harness.assertEquals(events[1].kind, "MatchEnded", "event kind")
+end)
+
+Harness.test("TeamWipe: victimSideKey is required", function()
+	local state = activeRound(teamRules())
+	local ok = pcall(function()
+		MatchState.registerElimination(state, "teamA")
+	end)
+	Harness.assertEquals(ok, false, "missing victim side rejected")
+end)
+
+Harness.test("TeamWipe purity: input state is never mutated", function()
+	local state = activeRound(teamRules())
+	MatchState.registerElimination(state, "teamA", "teamB")
+	Harness.assertEquals(state.phase, "RoundActive", "phase untouched")
+	Harness.assertEquals(state.roundDeaths["teamB"], nil, "deaths untouched")
+	Harness.assertEquals(state.roundWins["teamA"], nil, "scores untouched")
 end)
 
 return {}
