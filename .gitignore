@@ -1,6 +1,6 @@
-# Rojo build artifacts
-dev/build.rbxlx
-dev/build.rbxl
+# Rojo build artifacts (covers copies like "build - Copy.rbxlx")
+dev/*.rbxlx
+dev/*.rbxl
 
 # Project-local toolchain (rebuild with: .\bin\rokit.exe install)
 .rokit/
