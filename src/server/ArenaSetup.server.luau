@@ -3,6 +3,8 @@
 -- server start. Keeping the layout as pure data (validated + tested) means
 -- the greybox is reviewable and swap-friendly when the real map lands.
 
+print("[ProjectArena] ArenaSetup script started")
+
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
@@ -15,6 +17,9 @@ end
 
 local arenaFolder = Instance.new("Folder")
 arenaFolder.Name = "Arena"
+-- Parent immediately: if any later decorative step errors, the floor and
+-- parts already exist, and the red error shows exactly where it died.
+arenaFolder.Parent = Workspace
 
 local function makePart(spec: Arena.PartSpec, parent: Instance): BasePart
 	local part = Instance.new("Part")
@@ -103,7 +108,7 @@ end
 -- build is running. Playtest feedback loops kept hitting stale Studio
 -- windows showing an old in-memory copy; the sign makes that visible.
 -- If you do not see this sign, you are not running this build.
-local BUILD_MARKER = "BUILD v2 - 2026-12-28 (grid + pads + 300 HP dummies + first person)"
+local BUILD_MARKER = "BUILD v3 - 2026-12-28 (muzzle fix + robust arena + corner build tag)"
 
 local signAnchor = Instance.new("Part")
 signAnchor.Name = "BuildSign"
@@ -136,5 +141,3 @@ signText.Parent = sign
 
 print("[ProjectArena] " .. BUILD_MARKER)
 print(("[ProjectArena] arena built: floor + %d parts + grid + %d spawn pads"):format(#Arena.Parts, #Arena.Spawns))
-
-arenaFolder.Parent = Workspace

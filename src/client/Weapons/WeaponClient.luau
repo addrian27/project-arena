@@ -50,7 +50,8 @@ local function getMuzzlePosition(): Vector3
 	if not camera then
 		return Vector3.zero
 	end
-	return camera.CFrame * CFrame.new(0.5, -0.4, -2)
+	-- .Position: CFrame * CFrame yields a CFrame, but callers need a Vector3.
+	return (camera.CFrame * CFrame.new(0.5, -0.4, -2)).Position
 end
 
 local function spawnTracer(from: Vector3, to: Vector3)
@@ -80,7 +81,7 @@ local function spawnMuzzleFlash()
 	flash.Material = Enum.Material.Neon
 	flash.Color = Color3.fromRGB(255, 240, 180)
 	flash.Size = Vector3.new(0.35, 0.35, 0.35)
-	flash.CFrame = getMuzzlePosition()
+	flash.CFrame = CFrame.new(getMuzzlePosition())
 	flash.Parent = workspace
 	Debris:AddItem(flash, 0.05)
 end
@@ -102,6 +103,8 @@ local function updateRecoil(dt: number)
 		humanoid.CameraOffset = Vector3.new(0, recoilPitch * 0.004, 0)
 	end
 end
+
+local BUILD_TAG = "BUILD v3 - 2026-12-28"
 
 local function ensureHud()
 	if hudGui then
@@ -134,6 +137,20 @@ local function ensureHud()
 	ammo.Text = ("%d / %d"):format(ammoLeft, currentWeapon.magSize)
 	ammo.Font = Enum.Font.GothamBold
 	ammo.Parent = gui
+
+	-- Build tag: always-visible corner label so playtests can confirm which
+	-- build is running without hunting for the world sign.
+	local buildTag = Instance.new("TextLabel")
+	buildTag.Name = "BuildTag"
+	buildTag.Size = UDim2.new(0, 250, 0, 22)
+	buildTag.Position = UDim2.new(0, 10, 0, 8)
+	buildTag.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
+	buildTag.BackgroundTransparency = 0.5
+	buildTag.TextColor3 = Color3.fromRGB(120, 220, 255)
+	buildTag.TextScaled = true
+	buildTag.Text = BUILD_TAG
+	buildTag.Font = Enum.Font.GothamBold
+	buildTag.Parent = gui
 
 	gui.Parent = player:WaitForChild("PlayerGui")
 	hudGui = gui
@@ -204,12 +221,13 @@ function WeaponClient.start()
 			ammoLeft = p.ammoLeft
 			refreshAmmoLabel()
 		end
+		-- Hitmarker first: a visual failure below must never swallow it.
+		if p.hit then
+			flashHitmarker(p.kill == true)
+		end
 		if type(p.endpoint) == "table" then
 			local endpoint = p.endpoint :: { x: number, y: number, z: number }
 			spawnTracer(getMuzzlePosition(), Vector3.new(endpoint.x, endpoint.y, endpoint.z))
-		end
-		if p.hit then
-			flashHitmarker(p.kill == true)
 		end
 	end)
 

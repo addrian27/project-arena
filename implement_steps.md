@@ -239,3 +239,12 @@ User retested but the Studio window still held the old in-memory copy (file on d
 - **`src/client/Controller/CameraController.luau` (new):** forces first person (`CameraMin/MaxZoomDistance = 0`) and sets all character parts to Transparency 1 on every spawn, so the viewmodel reads as the held weapon. Safe because the server raycast already excludes the shooter's whole character. Drop the module from `Main.client.luau` to go back to third person.
 - **Build marker:** `ArenaSetup` now floats a "BUILD v2" BillboardGui sign over the arena center and prints the marker to Output — playtest rounds kept hitting stale Studio windows, so the running build is now verifiable at a glance (no sign = old build).
 - Verified: stylua clean, `luau-analyze` clean, tests pass, rbxlx rebuilt.
+
+### 2026-12-28 — Playtest feedback round 3: muzzle type bug + robust arena + corner build tag
+
+User retested; still no floor/grid/sign visible, and Output showed `WeaponClient:57: invalid argument #1 (CFrame expected, got Vector3)`.
+
+- **Real bug found (from the user's error report):** `getMuzzlePosition` returned `camera.CFrame * CFrame.new(...)` — a **CFrame** — where every caller expects a **Vector3**. On each confirmed hit, `spawnTracer` computed `Vector3 - CFrame` → runtime error → the hitmarker (ordered *after* the tracer) never showed. The bug dates to Phase 1 and fired in every build. Fix: return `.Position`; wrap the muzzle-flash assignment in `CFrame.new(...)`; reorder the HitConfirmed handler so the hitmarker draws before the tracer can fail.
+- **Arena robustness:** `ArenaSetup` now parents the arena folder to Workspace *before* building decorations, so a mid-build error can no longer wipe out floor/parts; added a startup print (`[ProjectArena] ArenaSetup script started`) so Output forms a diagnostic ladder: no prints = old build / script not running; "started" without "BUILD v3" = died mid-build (red error shows where); both prints = arena built.
+- **Corner build tag:** "BUILD v3 - 2026-12-28" label in the top-left of the HUD (`WeaponClient.ensureHud`) — build confirmation that never requires looking at the world sign.
+- Verified: stylua clean, `luau-analyze` clean, tests pass, rbxlx rebuilt.
