@@ -22,4 +22,52 @@ function Elo.applyMatch(ratingA: number, ratingB: number, scoreA: number, kFacto
 	return newA, newB
 end
 
+-- Per-side rating deltas for a two-side match result (Phase 3b ranked
+-- wiring). `sides` maps side key -> member ratings; the winning side is
+-- scored against the average rating of the other side, and every member
+-- receives their side's delta, rounded to whole points. A nil or unknown
+-- winner (draw, or a forfeit with nobody standing) pays nobody: an empty
+-- table comes back and the caller leaves mmrDelta nil (unrated).
+function Elo.resolveSides(sides: { [string]: { number } }, winnerSide: string?): { [string]: number }
+	if winnerSide == nil then
+		return {}
+	end
+	-- Find the winning side's ratings and the other side without indexing:
+	-- a missing key must not error.
+	local winnerList: { number } = {}
+	local loserSide: string = ""
+	local loserList: { number } = {}
+	local foundWinner = false
+	local foundLoser = false
+	for side, ratings in pairs(sides) do
+		if side == winnerSide then
+			winnerList = ratings
+			foundWinner = true
+		elseif not foundLoser then
+			loserSide = side
+			loserList = ratings
+			foundLoser = true
+		end
+	end
+	if not foundWinner or not foundLoser then
+		return {}
+	end
+	if #winnerList == 0 or #loserList == 0 then
+		return {}
+	end
+	local winnerTotal = 0
+	local loserTotal = 0
+	for _, rating in ipairs(winnerList) do
+		winnerTotal += rating
+	end
+	for _, rating in ipairs(loserList) do
+		loserTotal += rating
+	end
+	local winnerAvg = winnerTotal / #winnerList
+	local loserAvg = loserTotal / #loserList
+	local deltaWin = math.floor((Elo.update(winnerAvg, loserAvg, 1) - winnerAvg) + 0.5)
+	local deltaLose = math.floor((Elo.update(loserAvg, winnerAvg, 0) - loserAvg) + 0.5)
+	return { [winnerSide] = deltaWin, [loserSide] = deltaLose }
+end
+
 return Elo

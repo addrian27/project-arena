@@ -4,12 +4,14 @@
 -- kills from KillBus (scoring + killfeed), and replicates state snapshots
 -- to every client for the match HUD.
 --
--- Phase 2b scope: Free For All only, auto-starting a few seconds after the
--- first player arrives so solo Studio playtests exercise the full loop
--- (countdown -> live -> kills -> match end -> auto-restart). Phase 3a adds
--- the finished-match summary (MatchBus) that feeds rewards and the results
--- screen. Duel and Team Duel need real lobbies/teams; that wiring lands with
--- the Phase 3b queue.
+-- Phase 3b (step 19): ranked matches are queue-driven. QueueService
+-- announces formed proposals on MatchStartBus; this service runs them in
+-- place (the teleport hop lands with the hub phase). Duel and Team Duel get
+-- rostered participants only, team-keyed scoring, TeamWipe round rules,
+-- forfeit on participant leave, and Elo deltas through MatchBus. FFA stays
+-- the public mid-join mode: it auto-starts a few seconds after the first
+-- player arrives and is abandoned without rewards when a ranked match takes
+-- the server.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -21,12 +23,10 @@ local Contract = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Con
 local Modes = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("Modes"))
 local Weapons = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("Weapons"))
 local MatchState = require(ReplicatedStorage:WaitForChild("Match"):WaitForChild("MatchState"))
+local Elo = require(ReplicatedStorage:WaitForChild("Util"):WaitForChild("Elo"))
 local KillBus = require(ServerScriptService:WaitForChild("KillBus"))
 local MatchBus = require(ServerScriptService:WaitForChild("MatchBus"))
-
--- Phase 2b placeholder mode: FFA works solo (test dummies are valid targets)
--- and needs no lobby. Mode selection UI replaces this constant in Phase 3+.
-local ACTIVE_MODE: Modes.ModeId = "FreeForAll"
+local MatchStartBus = require(ServerScriptService:WaitForChild("MatchStartBus"))
 
 local AUTO_START_SECONDS = 5 -- solo Studio: match starts shortly after first join
 local RESTART_SECONDS = 6 -- pause after MatchEnd before a fresh match
@@ -52,13 +52,30 @@ remotesFolder.Parent = ReplicatedStorage
 
 -- Match state ---------------------------------------------------------------
 
-local modeRules = Modes.All[ACTIVE_MODE]
+-- The mode currently running. FFA is the idle default (mid-join, no lobby);
+-- queue proposals swap it to Duel/Team Duel and back.
+local activeMode: Modes.ModeId = "FreeForAll"
 
-local function freshState(): MatchState.MatchState
-	return MatchState.new(MatchState.rulesFromMode(modeRules))
+-- The live ranked match's roster (Phase 3b). Side keys are "teamA"/"teamB"
+-- in Team Duel and player keys ("p" .. userId) in Duel, so the kill
+-- pipeline and summaries stay uniform across modes.
+type RankedRoster = {
+	modeId: Modes.ModeId,
+	sideByKey: { [number]: string },
+	nameById: { [number]: string },
+	mmrByUserId: { [number]: number },
+}
+
+local rankedRoster: RankedRoster? = nil
+-- Proposals that arrived while a match was live or the restart window was
+-- deciding what runs next; the next free server starts the head of the line.
+local pendingRanked: { MatchStartBus.StartProposal } = {}
+
+local function freshState(modeId: Modes.ModeId): MatchState.MatchState
+	return MatchState.new(MatchState.rulesFromMode(Modes.All[modeId]))
 end
 
-local currentState: MatchState.MatchState = freshState()
+local currentState: MatchState.MatchState = freshState("FreeForAll")
 
 -- Per-match bookkeeping for the results flow (Phase 3a): a fresh GUID per
 -- match (the idempotency key for rewards) and confirmed kills per player.
@@ -78,38 +95,123 @@ local function weaponDisplayName(weaponId: string): string
 	return weaponId
 end
 
--- Snapshot of the finished match for the economy/results flow (Phase 3a):
--- every player present, their kills this match, their score, and whether
--- they won. Score reads points for Continuous modes, round wins otherwise.
-local function buildMatchSummary(state: MatchState.MatchState, matchId: string): MatchBus.MatchSummary
-	local rows: { MatchBus.PlayerRow } = {}
-	for _, player in ipairs(Players:GetPlayers()) do
-		local sideKey = "p" .. player.UserId
-		local score = state.points[sideKey]
-		if score == nil then
-			score = state.roundWins[sideKey]
-		end
-		local won: boolean? = nil
-		if state.winner ~= nil then
-			won = state.winner == sideKey
-		end
-		table.insert(rows, {
-			userId = player.UserId,
-			name = player.Name,
-			kills = matchKills[player.UserId] or 0,
-			score = score or 0,
-			won = won,
-		})
+-- Side key for a rostered victim, or nil when the victim is not a
+-- participant (spectator kill, test dummy, unattributed death).
+local function rosterSideFor(userId: number?): string?
+	if userId == nil then
+		return nil
 	end
-	return { matchId = matchId, mode = ACTIVE_MODE, winner = state.winner, players = rows }
+	local roster = rankedRoster
+	if roster == nil then
+		return nil
+	end
+	return roster.sideByKey[userId]
+end
+
+-- Side key -> member ratings, the input shape for Elo.resolveSides.
+local function rankedSides(roster: RankedRoster): { [string]: { number } }
+	local sides: { [string]: { number } } = {}
+	for userId, sideKey in pairs(roster.sideByKey) do
+		local list = sides[sideKey]
+		if list == nil then
+			list = {}
+			sides[sideKey] = list
+		end
+		table.insert(list, roster.mmrByUserId[userId])
+	end
+	return sides
+end
+
+-- Forward declaration: scheduleRestart (defined below) hands the restart
+-- window's pending proposal to startRankedMatch, which needs applyEvents
+-- and is therefore defined after it.
+local startRankedMatch: (MatchStartBus.StartProposal) -> ()
+
+-- Snapshot of the finished match for the economy/results flow (Phase 3a):
+-- who was in it, their kills, score, and outcome. FFA rows cover every
+-- player present; ranked rows cover the roster only (spectators get no
+-- rewards). winnerSide is passed explicitly: the state machine's winner on
+-- a normal end, or a forced side on forfeit (nil = draw either way). Score
+-- reads points for Continuous modes, round wins otherwise.
+local function buildMatchSummary(
+	state: MatchState.MatchState,
+	matchId: string,
+	winnerSide: string?
+): MatchBus.MatchSummary
+	local rows: { MatchBus.PlayerRow } = {}
+	local roster = rankedRoster
+	if roster then
+		-- Rated modes: one Elo delta per side, shared by its members. A
+		-- draw (or a forfeit with nobody standing) pays nobody: deltas come
+		-- back empty and mmrDelta stays nil (unrated).
+		local deltas = Elo.resolveSides(rankedSides(roster), winnerSide)
+		for userId, name in pairs(roster.nameById) do
+			local sideKey = roster.sideByKey[userId]
+			local won: boolean? = nil
+			if winnerSide ~= nil then
+				won = winnerSide == sideKey
+			end
+			table.insert(rows, {
+				userId = userId,
+				name = name,
+				kills = matchKills[userId] or 0,
+				score = state.roundWins[sideKey] or 0,
+				won = won,
+				mmrDelta = deltas[sideKey],
+			})
+		end
+	else
+		for _, player in ipairs(Players:GetPlayers()) do
+			local sideKey = "p" .. player.UserId
+			local score = state.points[sideKey]
+			if score == nil then
+				score = state.roundWins[sideKey]
+			end
+			local won: boolean? = nil
+			if winnerSide ~= nil then
+				won = winnerSide == sideKey
+			end
+			table.insert(rows, {
+				userId = player.UserId,
+				name = player.Name,
+				kills = matchKills[player.UserId] or 0,
+				score = score or 0,
+				won = won,
+			})
+		end
+	end
+	return { matchId = matchId, mode = activeMode, winner = winnerSide, players = rows }
 end
 
 local function replicate()
 	matchUpdateRemote:FireAllClients(currentState)
 end
 
+-- After MatchEnd (or a forfeit), pause, then start whatever is next: a
+-- queued ranked proposal, or a fresh FFA lobby so Studio playtests loop.
+local function scheduleRestart()
+	if restartPending then
+		return
+	end
+	restartPending = true
+	task.delay(RESTART_SECONDS, function()
+		restartPending = false
+		local nextProposal = table.remove(pendingRanked, 1)
+		if nextProposal then
+			startRankedMatch(nextProposal)
+		else
+			activeMode = "FreeForAll"
+			currentState = freshState("FreeForAll")
+			currentMatchId = HttpService:GenerateGUID()
+			matchKills = {}
+			lobbySince = nil
+			replicate()
+		end
+	end)
+end
+
 -- Events -> side effects: replicate immediately (banner/timer latency) and
--- schedule a fresh match after MatchEnd so Studio playtests loop forever.
+-- schedule the next match after MatchEnd.
 local function applyEvents(events: { MatchState.MatchEvent })
 	if #events == 0 then
 		return
@@ -119,18 +221,9 @@ local function applyEvents(events: { MatchState.MatchEvent })
 			-- Phase 3a: hand the finished match to the economy before the
 			-- restart is scheduled. The state machine emits MatchEnded exactly
 			-- once per match, so this fires once per match.
-			MatchBus.publish(buildMatchSummary(currentState, currentMatchId))
-			if not restartPending then
-				restartPending = true
-				task.delay(RESTART_SECONDS, function()
-					currentState = freshState()
-					currentMatchId = HttpService:GenerateGUID()
-					matchKills = {}
-					lobbySince = nil
-					restartPending = false
-					replicate()
-				end)
-			end
+			MatchBus.publish(buildMatchSummary(currentState, currentMatchId, currentState.winner))
+			rankedRoster = nil -- the match is over; the next start decides the mode
+			scheduleRestart()
 		end
 	end
 	replicate()
@@ -138,7 +231,7 @@ end
 
 -- Kills ---------------------------------------------------------------------
 
-KillBus.onKilled(function(killerUserId: number, victimName: string, weaponId: string)
+KillBus.onKilled(function(killerUserId: number, victimName: string, weaponId: string, victimUserId: number?)
 	if restartPending then
 		return
 	end
@@ -154,9 +247,109 @@ KillBus.onKilled(function(killerUserId: number, victimName: string, weaponId: st
 		weapon = weaponDisplayName(weaponId),
 	})
 	-- Scoring ignores eliminations outside RoundActive (MatchState guards).
+	local roster = rankedRoster
+	if roster then
+		-- Ranked matches only score eliminations between rostered
+		-- participants on opposite sides: spectator kills, test dummies,
+		-- unattributable deaths and friendly fire go to the killfeed only.
+		local killerSide = roster.sideByKey[killerUserId]
+		local victimSide = rosterSideFor(victimUserId)
+		if killerSide == nil or victimSide == nil or killerSide == victimSide then
+			return
+		end
+		-- TeamWipe modes tally the victim's side (round deaths); Duel's
+		-- FirstElimination ignores the second argument.
+		local nextState, events = MatchState.registerElimination(currentState, killerSide, victimSide)
+		currentState = nextState
+		applyEvents(events)
+		return
+	end
 	local nextState, events = MatchState.registerElimination(currentState, "p" .. killerUserId)
 	currentState = nextState
 	applyEvents(events)
+end)
+
+-- Queue-driven ranked start ---------------------------------------------------
+
+-- A formed proposal from MatchStartBus becomes a live match on this server.
+-- The hub phase's teleport router will call this same entry point on the
+-- destination server; until place IDs exist the roster is already here, so
+-- the match starts in place. An FFA match in progress is abandoned without
+-- publishing: an interrupted match never paid rewards.
+function startRankedMatch(proposal: MatchStartBus.StartProposal)
+	if not Modes.isValid(proposal.modeId) or proposal.modeId == "FreeForAll" then
+		return -- defensive: FFA is never queued
+	end
+	if rankedRoster ~= nil then
+		-- A ranked match is live: hold the proposal until this server is
+		-- free (the restart window starts the head of the line).
+		table.insert(pendingRanked, proposal)
+		print(("[MatchService] %s match waiting: a ranked match is live"):format(proposal.modeId))
+		return
+	end
+	local modeId = proposal.modeId :: Modes.ModeId
+	local sideByKey: { [number]: string } = {}
+	local nameById: { [number]: string } = {}
+	local mmrByUserId: { [number]: number } = {}
+	for _, row in ipairs(proposal.teamA) do
+		sideByKey[row.userId] = "teamA"
+		nameById[row.userId] = row.name
+		mmrByUserId[row.userId] = row.mmr
+	end
+	for _, row in ipairs(proposal.teamB) do
+		sideByKey[row.userId] = "teamB"
+		nameById[row.userId] = row.name
+		mmrByUserId[row.userId] = row.mmr
+	end
+	rankedRoster = {
+		modeId = modeId,
+		sideByKey = sideByKey,
+		nameById = nameById,
+		mmrByUserId = mmrByUserId,
+	}
+	activeMode = modeId
+	currentState = freshState(modeId)
+	currentMatchId = HttpService:GenerateGUID()
+	matchKills = {}
+	lobbySince = nil
+	local nextState, events = MatchState.start(currentState)
+	currentState = nextState
+	print(("[MatchService] %s match started in place (%d vs %d)"):format(modeId, #proposal.teamA, #proposal.teamB))
+	applyEvents(events)
+end
+
+MatchStartBus.onMatchStart(function(proposal: MatchStartBus.StartProposal)
+	if restartPending then
+		-- The restart window is deciding what runs next; let it pick this
+		-- up instead of racing the scheduled reset.
+		table.insert(pendingRanked, proposal)
+		return
+	end
+	startRankedMatch(proposal)
+end)
+
+-- A participant leaving a live ranked match forfeits it: the opposing side
+-- wins (nobody standing on either side is a draw). Shorthanded play would
+-- be exploitable under death-count rounds — a side with fewer players than
+-- sideSize can never reach the losing threshold — so a leaver always ends
+-- the match instead.
+Players.PlayerRemoving:Connect(function(player: Player)
+	local roster = rankedRoster
+	if roster == nil or roster.sideByKey[player.UserId] == nil then
+		return
+	end
+	local leaverSide = roster.sideByKey[player.UserId]
+	local winnerSide: string? = nil
+	for userId, sideKey in pairs(roster.sideByKey) do
+		if userId ~= player.UserId and sideKey ~= leaverSide and Players:GetPlayerByUserId(userId) ~= nil then
+			winnerSide = sideKey
+			break
+		end
+	end
+	print(("[MatchService] %s left mid-match; the %s side forfeits"):format(player.Name, tostring(leaverSide)))
+	MatchBus.publish(buildMatchSummary(currentState, currentMatchId, winnerSide))
+	rankedRoster = nil
+	scheduleRestart()
 end)
 
 -- Heartbeat loop ------------------------------------------------------------

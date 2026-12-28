@@ -372,3 +372,35 @@ Fourth 3b slice: generalizing MatchState's RoundBased so Team Duel rounds end on
 - Verified: stylua + `luau-analyze` clean, **109/109** tests, rbxlx rebuilt (**144,252 bytes**) with TeamWipe / roundEndsOn / roundDeaths / teamSize fragments present.
 
 Next in 3b: service wiring — MatchService runs Duel/TeamDuel matches from queue proposals (roster, wipe-mediated eliminations, per-round resets) and Elo deltas through Rewards (`Util/Elo` is tested and waiting) → the teleport router once place IDs exist (`dev/places.json` is still the one blocker).
+
+### Phase 3b — step 19 (service wiring: queue-driven ranked matches + BUILD v10) — 2026-12-28
+
+Fifth 3b slice: the payoff — formed queue proposals now become live Duel/Team Duel matches with Elo payouts. **BUILD v10** (runtime-visible: matches actually start now).
+
+- `src/server/MatchStartBus.luau` — new bus module (no `.server` suffix → ModuleScript): `publish(proposal)` / `onMatchStart(handler)` over a BindableEvent (synchronous). `StartProposal = { modeId, teamA: {StartRow}, teamB: {StartRow} }`, `StartRow = { userId, name, mmr }`. Services load in arbitrary order and MatchService/QueueService cannot require each other, so the bus is the seam; the hub phase's teleport router will subscribe to the same bus on the destination server.
+- `src/repeatable/Util/Elo.luau` — `Elo.resolveSides(sides, winnerSide)`: team-average Elo (k=32) for the winner/loser sides with `math.floor(x + 0.5)` rounding; `{}` for nil/unknown/empty winner so draws and unresolved forfeits pay nobody. Lookup is iteration-based (no indexing) so a missing side key can't error under strict mode. 3 new specs (1v1 equal ±16, 5×1400-vs-5×1000 ±3, draw/unknown/empty → empty). Suite 109 → **112 tests**.
+- `src/server/Match/MatchService.server.luau` — the big one:
+  - The `ACTIVE_MODE` constant became a mutable `activeMode`; `freshState(modeId)` replaces `freshState()`. FFA remains the idle default (mid-join, auto-start).
+  - New ranked state: `rankedRoster` (`sideByKey`/`nameById`/`mmrByUserId`; side keys are `"teamA"`/`"teamB"` in Team Duel and `"p"..userId` in Duel so one kill pipeline serves both) plus `pendingRanked`, a proposal queue for matches that form while this server is busy.
+  - `startRankedMatch(proposal)` — validates the mode (FFA is never queued), holds the proposal while a ranked match is live, otherwise builds the roster, resets state/matchId/kills, starts the match and publishes the countdown. An FFA match in progress is abandoned **without** publishing: interrupted matches never paid rewards.
+  - Kill pipeline: rostered matches only score eliminations between rostered participants on opposite sides — spectator kills, test dummies, unattributable deaths and friendly fire go to the killfeed only. TeamWipe modes pass the victim's side to `registerElimination`; Duel's FirstElimination ignores it.
+  - `buildMatchSummary` now takes an explicit `winnerSide` and grew a ranked branch: roster members only (spectators get no rewards), round-win scores, and `mmrDelta` from `Elo.resolveSides`. The FFA branch is unchanged.
+  - Forfeit: `Players.PlayerRemoving` on a rostered participant ends the match — the opposing side wins if any member is still present, else a draw — publishes the summary, clears the roster and schedules the restart.
+  - `scheduleRestart()` — the restart window starts the head of `pendingRanked` when non-empty, else a fresh FFA lobby (Studio loop preserved).
+- `src/server/Queue/QueueService.server.luau` — `announceMatch` computes the team rows once, publishes them on `MatchStartBus` (the same rows go out as the `QueuedForMatch` payload) and the stale "teleport not wired" warn is gone — the match starts in place.
+- `src/server/KillBus.luau` + `src/server/Combat/CombatService.server.luau` — `publish`/handlers gain a 4th `victimUserId` param (nil for test dummies); combat passes the victim's UserId when the target is a player. ProfileStore's own 3-param handler stays valid (fewer params is fine).
+- `src/server/MatchBus.luau` — `PlayerRow.mmrDelta: number?` (nil = unrated); `winner` may now be a side key in team modes.
+- `src/server/ProfileStore.server.luau` — persists `mmrDelta` through to `applyMatch`; the winner-name lookup matches `"p"..userId == summary.winner` **or** `row.won == true`, so team-mode results name a winning-side member instead of showing "NO WINNER".
+- BUILD markers v9 → **v10** (ArenaSetup corner sign + WeaponClient tag).
+
+Known v1 semantics (documented, not bugs):
+
+- **Death-race rounds**: CombatService auto-respawns and MatchService tracks no survivors, so a Team Duel round ends when one side accumulates `sideSize` (5) cumulative deaths — not when its last survivor dies. True elimination-without-respawn rounds need CombatService coordination and are a follow-up slice.
+- **Shorthanded forfeit is deliberate**: under death-count rounds a side with fewer players than `sideSize` could never reach the losing threshold, so a leaver would stall the match forever; a leaver always forfeits instead.
+- MatchHud still shows raw side keys (`teamA`/`teamB`) for team-mode scores, and the Elo delta is server-side only (no client MMR display yet) — both are HUD/polish items.
+
+Verified: stylua + `luau-analyze` clean, **112/112** tests, rbxlx rebuilt (**155,653 bytes**) with MatchStartBus / resolveSides / startRankedMatch / pendingRanked / mmrDelta / BUILD v10 fragments present. Roblox-API usage in `src/server` hand-reviewed (luau-analyze does not cover it).
+
+Retest: close Studio completely → open `dev\build.rbxlx` → corner sign reads **BUILD v10**. **Duel** is testable with two Studio clients: both queue Duel → match found → the match starts in place (countdown → live), every elimination ends a round and the match plays to 5 round wins; the results screen names the winner and the Elo delta lands on each profile server-side. **Team Duel** needs ten clients (two queues of five): same flow, rounds end on team wipes (5 cumulative deaths per side) and forfeits trigger when a rostered player leaves. Solo you still get the unchanged idle FFA loop.
+
+Next in 3b: the teleport router + hub once place IDs exist (`dev/places.json` is still the one blocker) → party system (`QueueCore.partyFitsTeam` is waiting) → HUD polish (team side keys, MMR display) → elimination-style rounds without auto-respawn.

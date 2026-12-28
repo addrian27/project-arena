@@ -4,10 +4,10 @@
 -- Players join a queue through the QueueJoin remote, validated against their
 -- live profile via SessionRegistry (eligibility + MMR). Every second the
 -- pairing tick runs QueueCore.formMatch over each queue; a formed match is
--- announced on QueuedForMatch and its players leave the queue. The teleport
--- router that moves everyone onto a match server lands with the hub phase
--- (it needs place IDs); until then a formed match is logged and the players
--- get the "match found" notice while staying in the lobby.
+-- announced on QueuedForMatch, its players leave the queue, and the roster
+-- is published on MatchStartBus so MatchService runs it. The teleport router
+-- that moves everyone onto a match server lands with the hub phase (it needs
+-- place IDs); until then the match starts in place.
 --
 -- FFA is deliberately never queued: it is the public mid-join mode (step 20).
 -- Cross-server queues via MemoryStore land with the hub phase too; one
@@ -20,6 +20,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local Contract = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Contract"))
 local Modes = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("Modes"))
 local QueueCore = require(ReplicatedStorage:WaitForChild("Queue"):WaitForChild("QueueCore"))
+local MatchStartBus = require(ServerScriptService:WaitForChild("MatchStartBus"))
 local SessionRegistry = require(ServerScriptService:WaitForChild("SessionRegistry"))
 
 local TICK_SECONDS = 1
@@ -205,14 +206,22 @@ local function announceMatch(modeId: string, proposal: QueueCore.MatchProposal)
 		)
 	)
 
-	-- The teleport router (hub phase) will consume this and move everyone
-	-- onto a match server; until place IDs exist the players stay in the
-	-- lobby with the "match found" notice.
+	-- The roster rows double as the MatchStartBus payload: MatchService runs
+	-- the match in place until the hub phase's teleport router consumes the
+	-- same proposal and moves everyone onto a match server.
+	local rowsA = teamRows(proposal.teamA)
+	local rowsB = teamRows(proposal.teamB)
+	MatchStartBus.publish({
+		modeId = modeId,
+		teamA = rowsA,
+		teamB = rowsB,
+	})
+
 	local payload = {
 		mode = modeId,
 		teams = {
-			teamA = teamRows(proposal.teamA),
-			teamB = teamRows(proposal.teamB),
+			teamA = rowsA,
+			teamB = rowsB,
 		},
 	}
 	for _, team in ipairs({ proposal.teamA, proposal.teamB }) do
@@ -224,8 +233,6 @@ local function announceMatch(modeId: string, proposal: QueueCore.MatchProposal)
 			end
 		end
 	end
-
-	warn("[QueueService] match formed but teleport is not wired yet (place IDs pending)")
 end
 
 -- Pairing tick: refresh wait times, then pair as many matches as each queue

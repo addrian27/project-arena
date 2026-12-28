@@ -227,7 +227,15 @@ local function handleShot(player: Player, payload: any)
 				killed = targetHumanoid.Health <= 0
 				if killed then
 					-- Phase 2: announce the elimination for match scoring + killfeed.
-					KillBus.publish(player.UserId, targetCharacter.Name, weapon.id)
+					-- victimUserId (nil for test dummies) lets MatchService map the
+					-- victim onto a ranked side; the character name cannot do that
+					-- reliably.
+					KillBus.publish(
+						player.UserId,
+						targetCharacter.Name,
+						weapon.id,
+						if hitPlayer then hitPlayer.UserId else nil
+					)
 				end
 			end
 		end

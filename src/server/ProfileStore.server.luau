@@ -251,11 +251,11 @@ MatchBus.onMatchEnded(function(summary: MatchBus.MatchSummary)
 		local session = sessions[row.userId]
 		local rewards = nil
 		if session then
-			-- FFA is unrated for now (mmrDelta nil); Duel brings Elo deltas
-			-- with the Phase 3b queue.
+			-- Rated modes (Duel/Team Duel) carry Elo deltas from
+			-- MatchService; FFA and draws stay nil (unrated).
 			rewards = Rewards.applyMatch(
 				session.profile,
-				{ won = row.won, kills = row.kills, mmrDelta = nil },
+				{ won = row.won, kills = row.kills, mmrDelta = row.mmrDelta },
 				summary.matchId,
 				row.userId,
 				todayDate
@@ -279,7 +279,10 @@ MatchBus.onMatchEnded(function(summary: MatchBus.MatchSummary)
 	local winnerName: string? = nil
 	if summary.winner ~= nil then
 		for _, row in ipairs(rows) do
-			if "p" .. row.userId == summary.winner then
+			-- Exact key match covers FFA/Duel (the winner is a player key);
+			-- Team Duel's winner key ("teamA"/"teamB") matches no player, so
+			-- fall back to any row flagged won (a member of the winning side).
+			if "p" .. row.userId == summary.winner or row.won == true then
 				winnerName = row.name
 				break
 			end

@@ -18,6 +18,9 @@ export type PlayerRow = {
 	score: number,
 	-- true/false when the match had a winner for this side; nil on a draw
 	won: boolean?,
+	-- Elo delta for rated modes (Duel/Team Duel); nil means unrated
+	-- (FreeForAll, draws, and forfeits with nobody standing)
+	mmrDelta: number?,
 }
 
 export type MatchSummary = {
@@ -25,7 +28,8 @@ export type MatchSummary = {
 	matchId: string,
 	-- Modes.ModeId name, for display/routing
 	mode: string,
-	-- winning side key ("p" .. userId), nil on a draw
+	-- winning side key: "p" .. userId in FFA/Duel, "teamA"/"teamB" in
+	-- Team Duel; nil on a draw
 	winner: string?,
 	-- players present when the match ended
 	players: { PlayerRow },
