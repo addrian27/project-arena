@@ -7,7 +7,7 @@ Executable companion to [`GAME_PLAN.md`](./GAME_PLAN.md). Every step is tagged:
 
 Each step lists **Output** (what exists after) and **Verify** (how we know it's done). Steps run top-to-bottom; a phase is complete when all its steps are.
 
-> **Status (2026-12-28):** Phases 0–2c complete (movement/combat, greybox arena, match loop, profile persistence + leaderstats). **Phase 3a complete** (economy + results screen, BUILD v8). **Phase 3b in progress**: matchmaking core + **QueueService wiring** — live per-mode queues with eligibility/MMR validation from live profiles (new `SessionRegistry`), 1 s pairing tick running QueueCore, `QueuedForMatch` notice on formed matches (teleport still pending place IDs); suite **103/103** green; BUILD stays v8 (server-only slice — client queue UI is next). Next in 3b: client queue UI (BUILD v9) then the Duel/TeamDuel match flow; teleport stays blocked on place IDs in `dev/places.json`. CI is checked on GitHub ([addrian27/project-arena](https://github.com/addrian27/project-arena)) after every push. Studio installed + logged in (step 6 ✅). See the Execution log at the bottom.
+> **Status (2026-12-28):** Phases 0–2c complete (movement/combat, greybox arena, match loop, profile persistence + leaderstats). **Phase 3a complete** (economy + results screen). **Phase 3b in progress**: matchmaking end-to-end for the ranked modes — queue core (pure), **QueueService** (live queues, eligibility/MMR validation, 1 s pairing tick) and the client **queue panel** (**BUILD v9**: queue buttons, wait timer, match-found notice); suite **103/103** green. Teleport stays blocked on place IDs in `dev/places.json`. Next in 3b: the Duel/TeamDuel match flow. CI is checked on GitHub ([addrian27/project-arena](https://github.com/addrian27/project-arena)) after every push. Studio installed + logged in (step 6 ✅). See the Execution log at the bottom.
 
 ---
 
@@ -348,3 +348,16 @@ Second 3b slice: the server side of matchmaking. Still no BUILD bump — the rem
 - Verified: stylua clean, `luau-analyze` clean on `src/repeatable` + tests, **103/103** tests, rbxlx rebuilt (**134,295 bytes**) with QueueService / SessionRegistry / QueueRemotes / QueueJoin / QueueLeave / QueueUpdate / QueuedForMatch fragments present. Profile field paths (`bans.strikes`, `level`, `rank.mmr`) hand-verified against `Profile.luau` since luau-analyze does not cover `src/server`.
 
 Next in 3b: client queue UI (queue buttons in the lobby HUD, wait timer, match-found notice — BUILD v9) → Duel/TeamDuel match flow on MatchState's RoundBased rules (team-wipe generalization) → the teleport router once place IDs exist (`dev/places.json` is still the one blocker).
+
+### Phase 3b — step 19 (client queue panel + BUILD v9) — 2026-12-28
+
+Third 3b slice: the client side of matchmaking — **BUILD v9**.
+
+- `src/client/Hud/QueuePanel.luau` — new panel (bottom-left; DisplayOrder 10, between MatchHud 5 and ResultsScreen 20): two queue buttons (Duel / Team Duel), a live status line (elapsed wait, queue count, red server-side validation errors) and a match-found notice listing both team rosters. While queued, the active mode's button becomes "Leave" and the other is disabled; all input is ignored during the found notice.
+- **Found-state subtlety**: the server fires `QueuedForMatch` and immediately `QueueUpdate(queued=false)` — the QueueUpdate handler therefore does NOT clear the found state; the notice owns itself for 6 s, then the panel returns to idle (the players are already out of the queue server-side; teleport takes over from here in the hub phase).
+- `Main.client.luau` starts the panel; BUILD markers bumped v8 → v9 (ArenaSetup build sign + WeaponClient tag).
+- Verified: stylua + analyze clean, **103/103** tests (the panel is pure presentation — no new headless specs), rbxlx rebuilt (**142,210 bytes**) with QueuePanel / BUILD v9 fragments present and no stale v8 marker.
+
+Retest: close Studio completely → open `dev\project-arena.rbxlx` → corner sign reads **BUILD v9** → bottom-left panel shows the two queue buttons → click **Queue Duel** → status shows "Searching for Duel..." with the wait ticking and the queue count → click **Leave** → idle. A match only *forms* with a second player queued (Studio: two local clients, or wait for the hub/teleport phase) — solo you can exercise join, timer, cancel and the error line, which is all this build claims.
+
+Next in 3b: Duel/TeamDuel match flow on MatchState's RoundBased rules (team-wipe generalization — a round ends when one team is fully eliminated) → the teleport router once place IDs exist (`dev/places.json` is still the one blocker).

@@ -11,9 +11,11 @@ local CameraController = require(scripts:WaitForChild("Controller"):WaitForChild
 local WeaponClient = require(scripts:WaitForChild("Weapons"):WaitForChild("WeaponClient"))
 local MatchHud = require(scripts:WaitForChild("Hud"):WaitForChild("MatchHud"))
 local ResultsScreen = require(scripts:WaitForChild("Hud"):WaitForChild("ResultsScreen"))
+local QueuePanel = require(scripts:WaitForChild("Hud"):WaitForChild("QueuePanel"))
 
 CameraController.start()
 MovementController.start()
 WeaponClient.start()
 MatchHud.start()
 ResultsScreen.start()
+QueuePanel.start()
