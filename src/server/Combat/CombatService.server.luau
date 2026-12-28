@@ -188,6 +188,7 @@ local function handleShot(player: Player, payload: any)
 
 	local endpoint: Vector3
 	local hitPlayer: Player? = nil
+	local hitTarget = false -- true for players and tagged test dummies
 	local zone: Damage.HitZone? = nil
 	local damage = 0
 	local killed = false
@@ -199,8 +200,15 @@ local function handleShot(player: Player, payload: any)
 		local targetHumanoid = targetCharacter and targetCharacter:FindFirstChildOfClass("Humanoid")
 		if targetCharacter and targetHumanoid and targetHumanoid.Health > 0 then
 			local targetPlayer = Players:GetPlayerFromCharacter(targetCharacter)
-			if targetPlayer then
-				hitPlayer = targetPlayer
+			-- Phase 1 feel-test targets: rigs tagged TestDummy by
+			-- TestDummies.server. Same damage path as players; they get no
+			-- victimId (they are not players).
+			local isTestDummy = targetCharacter:GetAttribute("TestDummy") == true
+			if targetPlayer or isTestDummy then
+				if targetPlayer then
+					hitPlayer = targetPlayer
+				end
+				hitTarget = true
 				local zoneNow = Damage.zoneForPartName(hitPart.Name)
 				zone = zoneNow
 				local distance = (result.Position - originVec).Magnitude
@@ -218,7 +226,7 @@ local function handleShot(player: Player, payload: any)
 	hitConfirmedRemote:FireAllClients({
 		shooterId = player.UserId,
 		victimId = if hitPlayer then hitPlayer.UserId else nil,
-		hit = hitPlayer ~= nil,
+		hit = hitTarget,
 		zone = zone,
 		damage = damage,
 		kill = killed,
