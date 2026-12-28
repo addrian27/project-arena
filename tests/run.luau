@@ -17,6 +17,7 @@ require("./MovementSpec")
 require("./DamageSpec")
 require("./ArenaSpec")
 require("./MatchStateSpec")
+require("./ProfileSpec")
 
 local ok = Harness.run()
 if not ok then

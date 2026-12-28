@@ -107,7 +107,7 @@ end
 -- build is running. Playtest feedback loops kept hitting stale Studio
 -- windows showing an old in-memory copy; the sign makes that visible.
 -- If you do not see this sign, you are not running this build.
-local BUILD_MARKER = "BUILD v6 - 2026-12-28 (Phase 2: match loop, killfeed, match HUD)"
+local BUILD_MARKER = "BUILD v7 - 2026-12-28 (Phase 2c: profile persistence + leaderstats)"
 
 local signAnchor = Instance.new("Part")
 signAnchor.Name = "BuildSign"
