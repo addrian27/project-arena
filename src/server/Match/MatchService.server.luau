@@ -5,13 +5,16 @@
 -- to every client for the match HUD.
 --
 -- Phase 3b (step 19): ranked matches are queue-driven. QueueService
--- announces formed proposals on MatchStartBus; this service runs them in
--- place (the teleport hop lands with the hub phase). Duel and Team Duel get
+-- announces formed proposals on MatchStartBus; this service runs the
+-- "local" ones — in place on the hub, or on a claimed match server after
+-- the teleport router's arrival grace (BUILD v11). "teleport" proposals
+-- belong to the router and are ignored here. Duel and Team Duel get
 -- rostered participants only, team-keyed scoring, TeamWipe round rules,
--- forfeit on participant leave, and Elo deltas through MatchBus. FFA stays
--- the public mid-join mode: it auto-starts a few seconds after the first
--- player arrives and is abandoned without rewards when a ranked match takes
--- the server.
+-- forfeit on participant leave (and on roster members who never landed),
+-- and Elo deltas through MatchBus. FFA stays the public mid-join mode: it
+-- auto-starts a few seconds after the first player arrives (suppressed on
+-- a claimed match server) and is abandoned without rewards when a ranked
+-- match takes the server.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -85,6 +88,10 @@ local matchKills: { [number]: number } = {}
 local lobbySince: number? = nil
 local restartPending = false
 local replicateAccumulator = 0
+-- True while a destination server's arrival grace is deciding whether the
+-- claimed roster landed; suppresses the FFA auto-start so the ranked match
+-- is not beaten to the punch on a match server.
+local arrivalWaitActive = false
 
 local function weaponDisplayName(weaponId: string): string
 	for _, weapon in ipairs(Weapons.All) do
@@ -122,10 +129,12 @@ local function rankedSides(roster: RankedRoster): { [string]: { number } }
 	return sides
 end
 
--- Forward declaration: scheduleRestart (defined below) hands the restart
--- window's pending proposal to startRankedMatch, which needs applyEvents
--- and is therefore defined after it.
+-- Forward declarations: scheduleRestart (defined below) hands the restart
+-- window's pending proposal to startRankedMatch, and the arrival grace
+-- inside startRankedMatch re-enters through acceptProposal; both need
+-- applyEvents/the bus handler and are therefore defined after them.
 local startRankedMatch: (MatchStartBus.StartProposal) -> ()
+local acceptProposal: (MatchStartBus.StartProposal) -> ()
 
 -- Snapshot of the finished match for the economy/results flow (Phase 3a):
 -- who was in it, their kills, score, and outcome. FFA rows cover every
@@ -269,13 +278,94 @@ KillBus.onKilled(function(killerUserId: number, victimName: string, weaponId: st
 	applyEvents(events)
 end)
 
+-- Arrival grace helpers (destination servers, BUILD v11): the teleport
+-- router claims the server when the first rostered player lands and
+-- republishes the proposal with a window. A side is complete when every
+-- roster member is present; the match starts only when both sides are.
+
+local function sideComplete(team: { MatchStartBus.StartRow }): boolean
+	for _, row in ipairs(team) do
+		if Players:GetPlayerByUserId(row.userId) == nil then
+			return false
+		end
+	end
+	return true
+end
+
+local function rosterLanded(proposal: MatchStartBus.StartProposal): boolean
+	return sideComplete(proposal.teamA) and sideComplete(proposal.teamB)
+end
+
+-- A roster member who never landed forfeits their side (shorthanded play is
+-- exploitable under death-count rounds — the same stance as the mid-match
+-- leaver forfeit below). Both sides incomplete is a draw: nobody stands,
+-- nobody is paid. Rows carry zero play, and the Elo deltas come from the
+-- same resolveSides path as a normal end, so a teleport forfeit pays exactly
+-- like a leaver forfeit.
+local function forfeitUnlandedSides(proposal: MatchStartBus.StartProposal)
+	local winnerSide: string? = nil
+	local aComplete = sideComplete(proposal.teamA)
+	local bComplete = sideComplete(proposal.teamB)
+	if aComplete and not bComplete then
+		winnerSide = "teamA"
+	elseif bComplete and not aComplete then
+		winnerSide = "teamB"
+	end
+
+	local sides: { [string]: { number } } = { teamA = {}, teamB = {} }
+	local nameById: { [number]: string } = {}
+	local sideByKey: { [number]: string } = {}
+	for _, row in ipairs(proposal.teamA) do
+		table.insert(sides.teamA, row.mmr)
+		nameById[row.userId] = row.name
+		sideByKey[row.userId] = "teamA"
+	end
+	for _, row in ipairs(proposal.teamB) do
+		table.insert(sides.teamB, row.mmr)
+		nameById[row.userId] = row.name
+		sideByKey[row.userId] = "teamB"
+	end
+	local deltas = Elo.resolveSides(sides, winnerSide)
+
+	local rows: { MatchBus.PlayerRow } = {}
+	for userId, name in pairs(nameById) do
+		local sideKey = sideByKey[userId]
+		local won: boolean? = nil
+		if winnerSide ~= nil then
+			won = winnerSide == sideKey
+		end
+		table.insert(rows, {
+			userId = userId,
+			name = name,
+			kills = 0,
+			score = 0,
+			won = won,
+			mmrDelta = deltas[sideKey],
+		})
+	end
+
+	print(
+		("[MatchService] %s match forfeited before start: %s never landed (winner: %s)"):format(
+			proposal.modeId,
+			if winnerSide == nil then "a side" else tostring(winnerSide),
+			tostring(winnerSide)
+		)
+	)
+	MatchBus.publish({
+		matchId = HttpService:GenerateGUID(),
+		mode = proposal.modeId,
+		winner = winnerSide,
+		players = rows,
+	})
+end
+
 -- Queue-driven ranked start ---------------------------------------------------
 
 -- A formed proposal from MatchStartBus becomes a live match on this server.
--- The hub phase's teleport router will call this same entry point on the
--- destination server; until place IDs exist the roster is already here, so
--- the match starts in place. An FFA match in progress is abandoned without
--- publishing: an interrupted match never paid rewards.
+-- "local" proposals run here (in place on the hub); on a claimed match
+-- server the router republishes with an arrival grace, and the match waits
+-- for the teleporting roster to land. An FFA match in progress is abandoned
+-- without publishing: an interrupted match never paid rewards.
 function startRankedMatch(proposal: MatchStartBus.StartProposal)
 	if not Modes.isValid(proposal.modeId) or proposal.modeId == "FreeForAll" then
 		return -- defensive: FFA is never queued
@@ -285,6 +375,35 @@ function startRankedMatch(proposal: MatchStartBus.StartProposal)
 		-- free (the restart window starts the head of the line).
 		table.insert(pendingRanked, proposal)
 		print(("[MatchService] %s match waiting: a ranked match is live"):format(proposal.modeId))
+		return
+	end
+	local grace = proposal.graceSeconds
+	if grace ~= nil and grace > 0 then
+		-- Destination server (BUILD v11): the router claimed this server and
+		-- republished the roster. Wait for the teleport to finish landing
+		-- before starting; the FFA auto-start stays suppressed meanwhile.
+		arrivalWaitActive = true
+		print(("[MatchService] %s match: waiting up to %ds for the roster to land"):format(proposal.modeId, grace))
+		task.spawn(function()
+			local deadline = os.clock() + grace
+			while os.clock() < deadline and not rosterLanded(proposal) do
+				task.wait(0.5)
+			end
+			arrivalWaitActive = false
+			if rosterLanded(proposal) then
+				-- Re-enter through the acceptance path with the grace
+				-- consumed: a live match or an open restart window routes it
+				-- fresh (pendingRanked) instead of racing the reset.
+				acceptProposal({
+					modeId = proposal.modeId,
+					teamA = proposal.teamA,
+					teamB = proposal.teamB,
+					transport = "local",
+				})
+			else
+				forfeitUnlandedSides(proposal)
+			end
+		end)
 		return
 	end
 	local modeId = proposal.modeId :: Modes.ModeId
@@ -314,11 +433,18 @@ function startRankedMatch(proposal: MatchStartBus.StartProposal)
 	lobbySince = nil
 	local nextState, events = MatchState.start(currentState)
 	currentState = nextState
-	print(("[MatchService] %s match started in place (%d vs %d)"):format(modeId, #proposal.teamA, #proposal.teamB))
+	print(("[MatchService] %s match started (%d vs %d)"):format(modeId, #proposal.teamA, #proposal.teamB))
 	applyEvents(events)
 end
 
-MatchStartBus.onMatchStart(function(proposal: MatchStartBus.StartProposal)
+-- The acceptance path for MatchStartBus proposals. "teleport" proposals
+-- belong to the teleport router (BUILD v11) and are ignored here;
+-- everything else runs on this server — in place on the hub, or after the
+-- arrival grace on a claimed match server.
+function acceptProposal(proposal: MatchStartBus.StartProposal)
+	if proposal.transport == "teleport" then
+		return
+	end
 	if restartPending then
 		-- The restart window is deciding what runs next; let it pick this
 		-- up instead of racing the scheduled reset.
@@ -326,7 +452,9 @@ MatchStartBus.onMatchStart(function(proposal: MatchStartBus.StartProposal)
 		return
 	end
 	startRankedMatch(proposal)
-end)
+end
+
+MatchStartBus.onMatchStart(acceptProposal)
 
 -- A participant leaving a live ranked match forfeits it: the opposing side
 -- wins (nobody standing on either side is a draw). Shorthanded play would
@@ -355,8 +483,10 @@ end)
 -- Heartbeat loop ------------------------------------------------------------
 
 RunService.Heartbeat:Connect(function(dt: number)
-	-- Auto-start: the first player in the server begins the match.
-	if currentState.phase == "Lobby" then
+	-- Auto-start: the first player in the server begins the match. Suppressed
+	-- while a destination server's arrival grace is deciding (the ranked
+	-- match about to start owns the server).
+	if currentState.phase == "Lobby" and not arrivalWaitActive then
 		if #Players:GetPlayers() > 0 then
 			if lobbySince == nil then
 				lobbySince = os.clock()

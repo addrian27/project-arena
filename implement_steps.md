@@ -7,7 +7,7 @@ Executable companion to [`GAME_PLAN.md`](./GAME_PLAN.md). Every step is tagged:
 
 Each step lists **Output** (what exists after) and **Verify** (how we know it's done). Steps run top-to-bottom; a phase is complete when all its steps are.
 
-> **Status (2026-12-28):** Phases 0–2c complete (movement/combat, greybox arena, match loop, profile persistence + leaderstats). **Phase 3a complete** (economy + results screen). **Phase 3b in progress**: matchmaking end-to-end for the ranked modes — queue core (pure), **QueueService** (live queues, eligibility/MMR validation, 1 s pairing tick) and the client **queue panel** (**BUILD v9**: queue buttons, wait timer, match-found notice); suite **103/103** green. Teleport stays blocked on place IDs in `dev/places.json`. Next in 3b: the Duel/TeamDuel match flow. CI is checked on GitHub ([addrian27/project-arena](https://github.com/addrian27/project-arena)) after every push. Studio installed + logged in (step 6 ✅). See the Execution log at the bottom.
+> **Status (2026-12-28):** Phases 0–2c complete (movement/combat, greybox arena, match loop, profile persistence + leaderstats). **Phase 3a complete** (economy + results screen). **Phase 3b nearly complete**: ranked matchmaking end-to-end (QueueService + queue panel) **and the teleport router** (**BUILD v11**): formed matches move the roster to a reserved match server (`TeleportOptions.ReservedServerId` + `TeleportAsync`), the destination claims the server from server-trusted join data, waits an arrival grace for the roster, and the hub skips handoff players' leave-saves (`TeleportHandoff`) so the destination owns profile writes. Place IDs live in `Config/Places` (hub 71176590881643); `dev/places.json` deleted. Suite **118/118** green. Next in 3b: party system → HUD polish. CI is checked on GitHub ([addrian27/project-arena](https://github.com/addrian27/project-arena)) after every push. Studio installed + logged in (step 6 ✅). See the Execution log at the bottom.
 
 ---
 
@@ -87,7 +87,7 @@ Each step lists **Output** (what exists after) and **Verify** (how we know it's 
 
 ## Phase 3 — Modes, matchmaking, economy (M2)
 
-19. **[AGENT] Queue system**: MemoryStore queues per mode+region, MMR pairing, party handling; `TeleportService:ReserveServer` + teleport players to match place with match config; hub server tracks waiting players.
+19. **[AGENT] Queue system**: MemoryStore queues per mode+region, MMR pairing, party handling; teleport players to a match place with match config — current API: `TeleportOptions.ReservedServerId` + `TeleportService:TeleportAsync` (`ReserveServer`/access codes are deprecated); hub server tracks waiting players.
 20. **[AGENT] Team Duel (2v2–5v5)** and **FFA public mode** (8-min, 250 pts, 2/kill, mid-join) on top of the same state machine; wire Roblox Matchmaker API for public server selection.
 21. **[AGENT] Economy server**: keys/XP grants keyed by match UUID (idempotent — `Util/Grants`), level curve, daily/first-win bonuses; purchase receipt processing via `MarketplaceService` (`ProcessReceipt`, own-purchase checks).
 22. **[AGENT] Cosmetics system**: owned skins/charms/emotes in profile; client applies viewmodel variants + emote animations.
@@ -403,9 +403,31 @@ Verified: stylua + `luau-analyze` clean, **112/112** tests, rbxlx rebuilt (**155
 
 Retest: close Studio completely → open `dev\project-arena.rbxlx` → corner sign reads **BUILD v10**. **Duel** is testable with two Studio clients: both queue Duel → match found → the match starts in place (countdown → live), every elimination ends a round and the match plays to 5 round wins; the results screen names the winner and the Elo delta lands on each profile server-side. **Team Duel** needs ten clients (two queues of five): same flow, rounds end on team wipes (5 cumulative deaths per side) and forfeits trigger when a rostered player leaves. Solo you still get the unchanged idle FFA loop.
 
-Next in 3b: the teleport router + hub — **unblocked**: `dev/places.json` records the hub place (71176590881643) and the single-place pattern runs matches as reserved private servers of the hub place (`TeleportService:ReserveServer`), so no second place is needed → party system (`QueueCore.partyFitsTeam` is waiting) → HUD polish (team side keys, MMR display) → elimination-style rounds without auto-respawn.
+Next in 3b: the teleport router + hub — **unblocked**: `dev/places.json` records the hub place (71176590881643) and the single-place pattern runs matches as reserved private servers of the hub place (now the current `TeleportOptions.ReservedServerId` + `TeleportAsync` flow — `ReserveServer` is deprecated), so no second place is needed → party system (`QueueCore.partyFitsTeam` is waiting) → HUD polish (team side keys, MMR display) → elimination-style rounds without auto-respawn. *(Superseded by the BUILD v11 entry below — the router landed.)*
 
 ## Build hygiene: one output file (2026-12-28)
 
 - Standardized the build output name to `dev/project-arena.rbxlx` everywhere: CI (`.github/workflows/ci.yml` builds `dev/project-arena.rbxlx` and uploads artifact `project-arena-build`) and every doc/retest line above.
 - Deleted the stale duplicates: `dev/build.rbxlx` and `dev/build - Copy.rbxlx` (58 KB, superseded v6-era manual copy). `dev/project-arena.rbxlx` rebuilt fresh from the same source — the Studio workflow from here is exactly one file to open and one name to publish.
+
+## BUILD v11 — teleport router + hub handoff (2026-12-28)
+
+**Slice:** the Phase 3b teleport router. Formed ranked matches now move the roster from the hub onto a reserved match server; the destination claims the server, waits for the roster to land (arrival grace), and owns the profile writes. Build marker **BUILD v11 - 2026-12-28**.
+
+What landed:
+
+- **`src/repeatable/Config/Places.luau`** — place IDs as a repeatable module (single source of truth): `hub = 71176590881643`; `matchDuel`/`matchPublic` nil (the single-place pattern reserves servers of the hub place). `dev/places.json` deleted.
+- **`src/repeatable/Match/TeleportPayload.luau`** — the roster payload riding teleport data: versioned, sanitized on build (positive integer userIds, 1–64-char names, floored mmr) and validated on arrival (rejects wrong version / malformed sides; rebuilds shape, drops unknown fields). Pure — no Modes require; game-semantic checks stay in MatchService.
+- **`src/server/Teleport/TeleportRouter.server.luau`** — hub side: `transport = "teleport"` proposals mint a reserved-server ID (`HttpService:GenerateGUID(false)`), attach the payload via `TeleportOptions:SetTeleportData` (JSON string, 6000-byte cap) and call `TeleportAsync` — the current API (`ReserveServer`/access codes are deprecated). Any failure (no hub configured, empty roster, oversized payload, teleport error) republishes the proposal as `"local"` so matches degrade to in-place starts instead of stranding — this is also the Studio test path. Destination side: the first arriving player's `GetJoinData().TeleportData` (server-trusted; the client-visible copy is never read) is validated and claims the server once, republishing the roster with a 20 s arrival grace.
+- **`src/server/MatchStartBus.luau`** — proposals carry `transport` (`"local"` | `"teleport"`, required — every publisher states its intent) and optional `graceSeconds` (destination-only).
+- **`src/server/Queue/QueueService.server.luau`** — publishes `transport = if Places.hub ~= nil then "teleport" else "local"`.
+- **`src/server/Match/MatchService.server.luau`** — accepts only `"local"` proposals; a grace proposal starts when both sides have landed, else the un-landed side forfeits (`forfeitUnlandedSides` — same `Elo.resolveSides` path as a leaver forfeit; both sides incomplete = draw, no payout). The FFA auto-start is suppressed while the grace is deciding (`arrivalWaitActive`).
+- **`src/server/TeleportHandoff.luau` + `src/server/ProfileStore.server.luau`** — teleported players are marked (90 s TTL, consume-once); the hub skips their leave-save so the destination is the profile's sole writer — otherwise the hub's fresh lock stamp would abort the destination's match-end save and lose the Elo delta.
+
+Verified: stylua + `luau-analyze` clean, **118/118** tests (`tests/PlacesSpec.luau` 2 + `tests/TeleportPayloadSpec.luau` 4: version pinning, round-trip, version/malformed rejection, sanitization), rbxlx rebuilt (**177,051 bytes**) with BUILD v11 / TeleportRouter / ReservedServerId / TeleportHandoff / TeleportPayload / graceSeconds fragments present and BUILD v10 absent. Roblox-API usage in `src/server` hand-reviewed (luau-analyze does not cover it).
+
+Retest: open `dev\project-arena.rbxlx` in Studio → corner sign reads **BUILD v11**. Studio cannot teleport between servers, so the expected Studio flow is the documented fallback: two clients queue Duel → `[TeleportRouter] falling back to an in-place match` → the match starts in place (same as v10 — **not a bug**). Live (published game, two devices): queue Duel on both → real teleport to a reserved server → destination prints `match server claimed` → roster lands → match starts; profiles save on the destination only.
+
+Known non-issues (documented): TestDummies spawn on the destination (clutter only — the kill pipeline ignores non-roster users); after a grace forfeit an FFA may auto-start on the dying match server (harmless — reserved servers empty out); a player who quits within the handoff TTL instead of teleporting loses that session's unsaved stats (the mark suppresses the hub save); the destination-side "waiting for players" HUD indicator is deferred polish.
+
+Next in 3b: party system (`QueueCore.partyFitsTeam` is waiting) → HUD polish (team side keys, MMR display) → elimination-style rounds without auto-respawn.

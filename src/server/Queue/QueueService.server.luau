@@ -5,9 +5,10 @@
 -- live profile via SessionRegistry (eligibility + MMR). Every second the
 -- pairing tick runs QueueCore.formMatch over each queue; a formed match is
 -- announced on QueuedForMatch, its players leave the queue, and the roster
--- is published on MatchStartBus so MatchService runs it. The teleport router
--- that moves everyone onto a match server lands with the hub phase (it needs
--- place IDs); until then the match starts in place.
+-- is published on MatchStartBus. The proposal carries the transport intent:
+-- with a hub place configured (Config/Places) the teleport router moves the
+-- roster to a reserved match server; without one, MatchService runs it in
+-- place.
 --
 -- FFA is deliberately never queued: it is the public mid-join mode (step 20).
 -- Cross-server queues via MemoryStore land with the hub phase too; one
@@ -19,6 +20,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 
 local Contract = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Contract"))
 local Modes = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("Modes"))
+local Places = require(ReplicatedStorage:WaitForChild("Config"):WaitForChild("Places"))
 local QueueCore = require(ReplicatedStorage:WaitForChild("Queue"):WaitForChild("QueueCore"))
 local MatchStartBus = require(ServerScriptService:WaitForChild("MatchStartBus"))
 local SessionRegistry = require(ServerScriptService:WaitForChild("SessionRegistry"))
@@ -206,15 +208,17 @@ local function announceMatch(modeId: string, proposal: QueueCore.MatchProposal)
 		)
 	)
 
-	-- The roster rows double as the MatchStartBus payload: MatchService runs
-	-- the match in place until the hub phase's teleport router consumes the
-	-- same proposal and moves everyone onto a match server.
+	-- The roster rows double as the MatchStartBus payload. transport decides
+	-- who runs the match: a configured hub means the teleport router moves
+	-- the roster to a reserved match server; otherwise MatchService runs it
+	-- in place (the pre-router behavior).
 	local rowsA = teamRows(proposal.teamA)
 	local rowsB = teamRows(proposal.teamB)
 	MatchStartBus.publish({
 		modeId = modeId,
 		teamA = rowsA,
 		teamB = rowsB,
+		transport = if Places.hub ~= nil then "teleport" else "local",
 	})
 
 	local payload = {

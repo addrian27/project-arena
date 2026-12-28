@@ -20,6 +20,8 @@ require("./MatchStateSpec")
 require("./ProfileSpec")
 require("./RewardsSpec")
 require("./QueueCoreSpec")
+require("./PlacesSpec")
+require("./TeleportPayloadSpec")
 
 local ok = Harness.run()
 if not ok then

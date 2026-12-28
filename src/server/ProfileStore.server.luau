@@ -8,8 +8,13 @@
 -- heartbeats) lands with the hub/teleport phase in Phase 3.
 --
 -- Phase 3a: finished matches arrive via MatchBus; rewards (keys/XP/level,
--- idempotent per match UUID via Util/Grants) are applied here and the
+-- idempotently per match UUID via Util/Grants) are applied here and the
 -- results packet is broadcast on the MatchResults remote.
+--
+-- Phase 3b: the teleport router marks players it moves to a match server
+-- (TeleportHandoff); their leave-save is skipped here so the destination
+-- server becomes the profile's sole writer — otherwise this server's fresh
+-- lock would abort the destination's match-end save (Elo/rewards).
 --
 -- Studio note: with "Enable Studio Access to API Services" off, DataStore
 -- calls error. This service degrades to in-memory-only profiles and warns
@@ -27,6 +32,7 @@ local Contract = require(ReplicatedStorage:WaitForChild("Net"):WaitForChild("Con
 local KillBus = require(ServerScriptService:WaitForChild("KillBus"))
 local MatchBus = require(ServerScriptService:WaitForChild("MatchBus"))
 local SessionRegistry = require(ServerScriptService:WaitForChild("SessionRegistry"))
+local TeleportHandoff = require(ServerScriptService:WaitForChild("TeleportHandoff"))
 
 local DATASTORE_NAME = "PlayerProfiles_v1"
 local LOCK_FIELD = "_lock"
@@ -315,12 +321,24 @@ Players.PlayerRemoving:Connect(function(player: Player)
 	if session then
 		SessionRegistry.unregister(player.UserId)
 		sessions[player.UserId] = nil
-		saveProfile(player.UserId, session.profile)
+		if TeleportHandoff.consume(player.UserId) then
+			-- The teleport router is moving this player to a match server;
+			-- the destination server owns the profile from here (a write
+			-- from this server could only race it). See TeleportHandoff.
+			print(("[ProfileStore] %s handed off to a match server; leave-save skipped"):format(player.Name))
+		else
+			saveProfile(player.UserId, session.profile)
+		end
 	end
 end)
 
 game:BindToClose(function()
 	for userId, session in pairs(sessions) do
-		saveProfile(userId, session.profile, 1)
+		-- Handoff-marked players already left for a match server; their
+		-- destination owns the profile (consume keeps both exit paths
+		-- consistent even if the mark outlives the shutdown).
+		if not TeleportHandoff.consume(userId) then
+			saveProfile(userId, session.profile, 1)
+		end
 	end
 end)
