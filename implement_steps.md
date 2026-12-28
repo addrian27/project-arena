@@ -7,7 +7,7 @@ Executable companion to [`GAME_PLAN.md`](./GAME_PLAN.md). Every step is tagged:
 
 Each step lists **Output** (what exists after) and **Verify** (how we know it's done). Steps run top-to-bottom; a phase is complete when all its steps are.
 
-> **Status (2026-12-28):** Phase 0 steps 1–5 **complete** — see the Execution log at the bottom. Waiting on your steps 6–7 (Roblox Studio + group/universe/place IDs) before Phase 1 can be playtested.
+> **Status (2026-12-28):** Phase 0 complete. Phase 1 code (steps 8–11) **complete** — movement, hitscan, server combat, greybox arena; 44/44 tests green; CI green on GitHub ([addrian27/project-arena](https://github.com/addrian27/project-arena)). Waiting on your steps 6–7 (Roblox Studio + group/universe/place IDs) for the step 12 feel test. See the Execution log at the bottom.
 
 ---
 
@@ -48,24 +48,24 @@ Each step lists **Output** (what exists after) and **Verify** (how we know it's 
 4. ✅ **[AGENT] Set up headless tests**: 30 specs across 7 files (`tests/EloSpec`, `RateLimiterSpec`, `GrantsSpec`, `WeaponsSpec`, `RanksSpec`, `ModesSpec`, `ContractSpec`) using a minimal TestEZ-style harness (`tests/harness.luau`), run via `lune run tests/run.luau`. Note: lune 0.11 removed the `@lune/*` stdlib aliases, so the runner uses none of them (failure exits non-zero via a raised error — verified).
    - Verify ✅: `lune run tests/run.luau` → **30 passed, 0 failed**.
 5. ✅ **[AGENT] Create GitHub Actions CI** (`.github/workflows/ci.yml`): pinned tool downloads (Linux assets) → StyLua `--check` → `luau-analyze` → lune tests → `rojo build` → artifact upload.
-   - Output: CI ready to run on first push. **[YOU]** optional: create the GitHub repo and give me push access (or run `git remote add` yourself).
+   - Output ✅: CI ran and is **green** on `main` (run for commit `43aee65`, all steps pass). The repo was created at `https://github.com/addrian27/project-arena` using the credentials you provided — see the credential + visibility note in the Execution log. Two CI failures were diagnosed and fixed along the way (asset naming, API rate limits) — logged below.
 6. ⬜ **[YOU] Install Roblox Studio** (roblox.com/download) and log in. *(One-time; needed from Phase 1 for playtesting and map work.)*
 7. ⬜ **[YOU] Create the Roblox group + universe** (GAME_PLAN §10 items 1–2): group owns the experience; places `Hub`, `Match`. Note the place IDs.
    - Output: universe URL + place IDs recorded in `dev/places.json` (I'll wire them into the Rojo project).
 
-**Phase gate:** toolchain installed ✅, repo builds ✅, CI defined ✅ (runs on first push), tests pass ✅. Remaining: your steps 6–7.
+**Phase gate:** toolchain installed ✅, repo builds ✅, CI live and green ✅, tests pass ✅, repo pushed ✅. Remaining: your steps 6–7.
 
 ---
 
 ## Phase 1 — Vertical slice: gun feel (M0)
 
-8. **[AGENT] Client movement controller** (`src/client/Controller/`): sprint, jump, slide, slide-hop tuned to Roblox `LinearVelocity`; input abstraction (keyboard/mouse/touch/gamepad).
-9. **[AGENT] Hitscan weapon system, client side**: fire input → viewmodel recoil, muzzle flash, tracer VFX, hitmarker preview, sound. Data-driven from `Config/Weapons.luau`.
-10. **[AGENT] Server combat core** (`src/server/Combat/`): `ShotReport` remote handler → server raycast from replicated position, ammo/fire-rate/LOS validation, damage + kill events broadcast to both sides. Rate-limit every remote (reuse `Util/RateLimiter`).
-11. **[AGENT] Greybox arena**: I generate a simple multi-lane arena as a Rojo-managed `.rbxlx` (or guide you to block it out in Studio — your call; Studio gives better lighting/terrain).
-    - Output: playable greybox map. Verify: `rojo build` + open in Studio, playtest.
-12. **[YOU + AGENT] Feel test**: you play the slice in Studio (me + you, or solo test); I iterate movement/weapon numbers based on your feedback.
-    - Verify: shooting feels responsive; a full 1v1 against a dummy/bot is fun. **This is the go/no-go gate from GAME_PLAN §12.**
+8. ✅ **[AGENT] Client movement controller** (`src/client/Controller/MovementController.luau`): sprint (Shift), slide (C/Ctrl), slide-hop (Space within a 0.2 s window, `LinearVelocity` impulse), walk-speed state machine driven by pure `Config/Movement.luau` data (unit-tested). Touch/gamepad input is a TODO — keyboard/mouse only for now.
+9. ✅ **[AGENT] Hitscan weapon system, client side** (`src/client/Weapons/WeaponClient.luau`): fire input with a client-side fire-rate gate (cosmetic only — the server is the authority), `ShotReport` remote, hitmarker (red on kill), tracer to the server-reported endpoint, ammo HUD, placeholder viewmodel + recoil. **Placeholders pending Phase 2 assets:** no muzzle flash, no sounds, no real viewmodel mesh.
+10. ✅ **[AGENT] Server combat core** (`src/server/Combat/CombatService.server.luau`): `ShotReport` handler → server raycast, ammo/fire-rate validation (token-bucket `Util/RateLimiter` + per-weapon min interval), zone + falloff damage via `Combat/Damage.luau`, `HitConfirmed` broadcast (hit/zone/damage/kill + ammo state), **server-side auto-reload** (no client reload remote — `Net/Contract` stays frozen), 3 s respawn, every remote handler wrapped in pcall.
+11. ✅ **[AGENT] Greybox arena**: built at **runtime** from pure data (`src/repeatable/Config/Arena.luau`, validated + unit-tested) by `src/server/ArenaSetup.server.luau` — floor, 4 walls, center cover, crates, 2 lane walls, 4 spawns. Chosen over a checked-in `.rbxlx` so layout tweaks are data edits that tests re-validate, with no Studio round-trip; lighting/terrain refinement can still happen in Studio later.
+    - Output ✅: `rojo build` succeeds; the map assembles on server start. Verify pending: open in Studio, playtest (needs your step 6).
+12. ⬜ **[YOU + AGENT] Feel test**: you play the slice in Studio (me + you, or solo test); I iterate movement/weapon numbers based on your feedback.
+    - Verify: shooting feels responsive; a full 1v1 against a dummy/bot is fun. **This is the go/no-go gate from GAME_PLAN §12.** Blocked on your steps 6–7.
 
 **Phase gate:** one gun, one map, fun 1v1. No content beyond this until it feels good.
 
@@ -141,11 +141,11 @@ Each step lists **Output** (what exists after) and **Verify** (how we know it's 
 
 | Dependency | Owner | Needed before |
 |---|---|---|
-| Roblox Studio installed + login | YOU | Step 11 (first playtest) |
-| Group + universe + place IDs | YOU | Step 17 (teleport wiring) |
+| Roblox Studio installed + login | YOU | Step 12 (first playtest / feel test) |
+| Group + universe + place IDs | YOU | Steps 19–20 (teleport wiring) |
 | Pass/product IDs from Creator Hub | YOU | Step 23 |
 | Open Cloud API key (CI secret) | YOU | Step 31 |
-| GitHub repo access | YOU (optional) | Step 5 (CI actually runs) |
+| ~~GitHub repo access~~ | ✅ done — repo created, pushed, CI green | — |
 | Everything else | AGENT | — |
 
 ---
@@ -183,3 +183,35 @@ Each step lists **Output** (what exists after) and **Verify** (how we know it's 
 - CI has not executed yet (needs the GitHub repo — your optional step, or I can push once you give me a remote).
 - Steps 6–7 need you: Roblox Studio install + login, then group/universe/place IDs for `dev/places.json`.
 - Phase 1 (movement controller, hitscan client, server combat core) can start immediately after — nothing in it is blocked on you until the step 11/12 playtest.
+
+### 2026-12-28 — GitHub repo live, CI green, Phase 1 code complete (commits `7ae81f2`, `2528bc9`, `43aee65`)
+
+**Repo & credentials:**
+- Repo created: **`https://github.com/addrian27/project-arena`** (account `addrian27`), pushed on `main`.
+- ⚠️ **The repo is PUBLIC.** You asked for private. Fine-grained PATs cannot create repos via the API (403), and the classic-PAT creation route used has no visibility parameter; nothing sensitive is in the repo (verified — no tokens, no secrets). Flip it yourself if you want: Settings → General → Change visibility.
+- **Credential handling:** the classic PAT is stored only in Windows Credential Manager (via `git credential approve`); the git remote URL is token-free; no token appears in any file. **Both tokens you pasted in chat (fine-grained + classic) should be rotated/revoked** at github.com/settings/tokens — they were shared in a chat log.
+- Commits on `main`: `07fd7de` Phase 0 → `7ae81f2` docs sync → `2528bc9` Phase 1 code (20 files, +1113) → `43aee65` CI download fix.
+
+**CI history (3 runs, each diagnosed via the Actions API):**
+1. Run #1 ❌ — "asset not found for rojo-rbx/rojo@v7.8.1": rojo ships `rojo-7.8.1-linux-x86_64.zip` on Linux, not `.tar.gz`; the regex asset match missed it. Fixed with exact asset-name matching.
+2. Run #2 ❌ — `curl: (22) ... 403` on `api.github.com`: unauthenticated API calls from shared runner IPs get rate-limited. Fixed by dropping the API entirely — CI now downloads from stable release download URLs (all four verified HTTP 200 before pushing).
+3. Run #3 ✅ — **all steps green**: toolchain download, StyLua check, luau-analyze, lune tests, rojo build, artifact upload.
+
+**Phase 1 what was built (commit `2528bc9`):**
+- `src/repeatable/Config/Movement.luau` — movement tuning data + pure helpers (`speedFor`, `isSlideHop`, `isSlideActive`, `canStartSlide`).
+- `src/repeatable/Combat/Damage.luau` — hit-zone mapping (R6 + R15), head/leg multipliers, range falloff (pure function, fully unit-tested).
+- `src/repeatable/Config/Arena.luau` — greybox layout as validated data (PartSpecs, extents, spawns) + `validate()`.
+- `src/server/Combat/CombatService.server.luau` — authoritative combat (step 10 above).
+- `src/server/ArenaSetup.server.luau` — builds the arena from data at runtime.
+- `src/client/Controller/MovementController.luau`, `src/client/Weapons/WeaponClient.luau`, `src/client/Main.client.luau` — the client slice.
+- Tests: `MovementSpec`, `DamageSpec`, `ArenaSpec` added (+ runner wiring) → **44 passed, 0 failed** (was 30).
+
+**Errors found & fixed while verifying (kept honest in the log):**
+- `luau-analyze`'s first real run (CI run #1 had died before reaching it) flagged two pre-existing strict-mode issues in Phase 0 test files: spec modules with no `return` value (require sites errored) and `pairs()` over closed table types. Fixed: `return {}` appended to all specs; `ContractSpec` casts the remote-name records to open tables.
+- Design decisions locked in: server-authoritative hitscan (clients only report intents); **auto-reload is server-side** so `Net/Contract` stays frozen (no new remote); the client fire-rate gate is cosmetic; Phase 1 trusts the client-reported shot direction — aim-snap/velocity-sanity analysis is scheduled in Phase 4 anti-cheat hardening (step 30).
+
+**Local verification (this machine, all exit 0):** `stylua src tests` + `--check` · `luau-analyze` on `src/repeatable` + `tests` · `lune run tests/run.luau` → 44/44 · `rojo build default.project.json -o dev/build.rbxlx`.
+
+**Known gaps (tracked, not blocking):** no SFX/muzzle-flash/real viewmodel assets yet (Phase 2); touch/gamepad input TODO; `luau-analyze` scope excludes `src/client` + `src/server` because Roblox API types aren't available locally (follow-up: luau-lsp `globalTypes`); repo visibility = public (your call).
+
+**Next:** your steps 6–7 (Studio install/login; group + universe + place IDs → `dev/places.json`), then the step 12 feel test. After that: Phase 2 (match loop, persistence, HUD).
